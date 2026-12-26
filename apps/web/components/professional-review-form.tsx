@@ -1,30 +1,55 @@
 'use client';
 
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiError } from '../lib/client';
 import { useAccountAction } from './use-account-action';
 
 const subscribe = () => () => {};
 const onClient = () => true;
 const onServer = () => false;
+const reviewNotices = {
+  approved: 'Ваш отзыв опубликован.',
+  rejected: 'Модератор отклонил этот отзыв.',
+  pending: 'Отзыв отправлен на модерацию.',
+};
+const ratingNotices = {
+  approved: 'Ваша оценка опубликована.',
+  rejected: 'Модератор отклонил эту оценку.',
+  pending: 'Оценка отправлена на модерацию.',
+};
 
-export function ProfessionalReviewForm({ profileId }: { profileId: string }) {
+export function ProfessionalReviewForm({
+  profileId,
+  initiallyOpen = false,
+}: {
+  profileId: string;
+  initiallyOpen?: boolean;
+}) {
   const interactive = useSyncExternalStore(subscribe, onClient, onServer);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = useRef<HTMLButtonElement>(null);
   const message = useRef<HTMLTextAreaElement>(null);
+  const ratingField = useRef<HTMLSelectElement>(null);
   const { run, dialog } = useAccountAction(setNotice);
+  useEffect(() => {
+    if (!initiallyOpen || !interactive) return;
+    const frame = requestAnimationFrame(() => {
+      ratingField.current?.focus({ preventScroll: true });
+      ratingField.current?.scrollIntoView?.({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initiallyOpen, interactive]);
   return (
-    <div>
+    <div id="professional-review-form">
       <button
         type="button"
         disabled={!interactive || busy}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        Оставить отзыв
+        {open ? 'Свернуть форму' : 'Оставить отзыв'}
       </button>
       {dialog}
       {open && (
@@ -32,15 +57,11 @@ export function ProfessionalReviewForm({ profileId }: { profileId: string }) {
           method="post"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!submit.current || busy) return;
+            if (!interactive || !submit.current || busy) return;
             const form = event.currentTarget;
             const data = new FormData(form);
             const text = String(data.get('text') ?? '').trim();
-            if (!text) {
-              setNotice('Напишите текст отзыва.');
-              message.current?.focus();
-              return;
-            }
+            const notices = text ? reviewNotices : ratingNotices;
             const rating = Number(data.get('rating')),
               authorName = String(data.get('authorName') ?? '').trim();
             void run(
@@ -57,20 +78,18 @@ export function ProfessionalReviewForm({ profileId }: { profileId: string }) {
                       encodeURIComponent(profileId) +
                       '/reviews',
                     'POST',
-                    { rating, text, ...(authorName && { authorName }) },
+                    {
+                      rating,
+                      ...(text && { text }),
+                      ...(authorName && { authorName }),
+                    },
                     { requireSession: true },
                   );
-                  setNotice(
-                    result.state === 'approved'
-                      ? 'Ваш отзыв опубликован.'
-                      : result.state === 'rejected'
-                        ? 'Модератор отклонил этот отзыв.'
-                        : 'Отзыв отправлен на модерацию.',
-                  );
+                  setNotice(notices[result.state]);
                   form.reset();
                 } catch (error) {
                   if (error instanceof ApiError && error.status === 409)
-                    setNotice('У вас уже есть отзыв об этом специалисте.');
+                    setNotice('Вы уже оценили этого специалиста.');
                   else if (error instanceof ApiError && error.status === 403)
                     setNotice('Вы не можете оставить отзыв об этом профиле.');
                   else throw error;
@@ -78,13 +97,13 @@ export function ProfessionalReviewForm({ profileId }: { profileId: string }) {
                   setBusy(false);
                 }
               },
-              () => message.current,
+              () => (text ? message.current : submit.current),
             );
           }}
         >
           <label>
             Оценка
-            <select name="rating" required defaultValue="">
+            <select ref={ratingField} name="rating" required defaultValue="">
               <option value="" disabled>
                 Выберите оценку
               </option>
@@ -96,14 +115,8 @@ export function ProfessionalReviewForm({ profileId }: { profileId: string }) {
             </select>
           </label>
           <label>
-            Отзыв
-            <textarea
-              ref={message}
-              name="text"
-              required
-              maxLength={2000}
-              rows={4}
-            />
+            Отзыв (необязательно)
+            <textarea ref={message} name="text" maxLength={2000} rows={4} />
           </label>
           <label>
             Подпись (необязательно)
@@ -113,8 +126,8 @@ export function ProfessionalReviewForm({ profileId }: { profileId: string }) {
               placeholder="Пользователь RAUI"
             />
           </label>
-          <button ref={submit} type="submit" disabled={busy}>
-            Отправить отзыв
+          <button ref={submit} type="submit" disabled={!interactive || busy}>
+            Отправить оценку
           </button>
           <p role="status">{notice}</p>
         </form>

@@ -23,11 +23,28 @@ const agencyInn = z
     return (total % 11) % 10 === Number(value[9]);
   }, 'Некорректная контрольная цифра ИНН организации');
 
-export const professionalProfileInput = z
+const professionalName = z.string().trim().min(1).max(120);
+const nameComponent = z.string().trim().min(1).max(60);
+export const professionalNameParts = z
   .object({
-    name: z.string().trim().min(1).max(120),
+    lastName: nameComponent,
+    firstName: nameComponent,
+    middleName: nameComponent.nullable(),
+  })
+  .strict();
+export type ProfessionalNameParts = z.infer<typeof professionalNameParts>;
+const namePartsInput = professionalNameParts.partial({ middleName: true });
+
+export function professionalDisplayName(parts: z.infer<typeof namePartsInput>) {
+  return [parts.lastName, parts.firstName, parts.middleName]
+    .filter(Boolean)
+    .join(' ');
+}
+
+const professionalProfileFields = z
+  .object({
     regionCodes: z.array(regionCodeSchema).max(20),
-    published: z.boolean(),
+    published: z.boolean().optional(),
     services: z.array(professionalService).max(3).optional(),
     specializations: z.array(professionalSpecialization).max(4).optional(),
     districts: z
@@ -49,6 +66,41 @@ export const professionalProfileInput = z
   })
   .strict();
 
+export const professionalAgencyProfileInput = professionalProfileFields.extend({
+  name: professionalName,
+});
+
+export const professionalExperienceYears = z
+  .number()
+  .int()
+  .min(0)
+  .max(80)
+  .nullable();
+
+export const professionalProfileInput = z
+  .union([
+    professionalAgencyProfileInput.extend({
+      nameParts: namePartsInput.optional(),
+      experienceYears: professionalExperienceYears.optional(),
+    }),
+    professionalProfileFields.extend({
+      name: professionalName.optional(),
+      nameParts: namePartsInput,
+      experienceYears: professionalExperienceYears.optional(),
+    }),
+  ])
+  .refine((value) => {
+    if (!value.nameParts) return true;
+    const name = professionalDisplayName(value.nameParts);
+    return (
+      name.length <= 120 && (value.name === undefined || name === value.name)
+    );
+  }, 'Укажите согласованные части имени общей длиной до 120 символов');
+
+export const professionalPublicationInput = z
+  .object({ published: z.boolean() })
+  .strict();
+
 export interface ProfessionalFacts {
   services: z.infer<typeof professionalService>[];
   specializations: z.infer<typeof professionalSpecialization>[];
@@ -64,11 +116,16 @@ export interface ProfessionalCard extends ProfessionalFacts {
   imageId: string | null;
   rating: number | null;
   reviewCount: number;
+  writtenReviewCount: number;
 }
 
 // All district names are self-declared against one of the published work regions.
-export function professionalDetails(certificatePredicate = 'true') {
-  return `ARRAY(SELECT cert.id FROM professional_certificates cert WHERE cert.profile_id=p.id AND ${certificatePredicate} ORDER BY cert.id) AS "certificates",p.show_rating AS "showRating",p.allow_chat AS "allowChat",ARRAY(SELECT DISTINCT office.address FROM organization_offices office
+export function professionalDetails(ownProfile = false) {
+  const certificates = `FROM professional_certificates cert WHERE cert.profile_id=p.id ${ownProfile ? '' : 'AND cert.published'}`;
+  return `ARRAY(SELECT cert.id ${certificates} ORDER BY cert.id) AS "certificates",
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cert.id,'published',cert.published,'mediaType',cert.media_type,'title',cert.title)
+    ORDER BY cert.id) ${certificates}), '[]'::jsonb) AS "certificateDocuments",
+  p.show_rating AS "showRating",p.allow_chat AS "allowChat",ARRAY(SELECT DISTINCT office.address FROM organization_offices office
   WHERE office.organization_id=p.agency_id OR EXISTS (
     SELECT 1 FROM memberships member WHERE member.user_id=p.agent_id AND member.active
     AND member.organization_id=office.organization_id AND member.office_id=office.id)

@@ -54,11 +54,14 @@ import {
 } from '../organizations/organizations';
 import {
   professionalDetails,
+  professionalDisplayName,
   professionalProfileInput,
+  professionalPublicationInput,
   professionalService,
   professionalSpecialization,
   type ProfessionalFacts,
   type ProfessionalCard,
+  type ProfessionalNameParts,
 } from '../professional/directory';
 import { AuditModule } from '../audit/audit';
 import {
@@ -66,13 +69,14 @@ import {
   ProfessionalReviews,
   professionalRating,
   publicProfessionalRating,
+  recentProfessionalReviewExcerpt,
 } from '../professional/reviews';
 import { effectiveMode, selectedPhones } from '../listings/public-contact-sql';
 import {
   visibleProfessionals,
   profileRegistrationMonth,
+  publicAffiliatedAgencies,
 } from '../professional/public-profile-visibility';
-import { publicCertificateRows } from '../professional/public-certificate-visibility';
 import {
   ProfessionalProfileImageController,
   ProfessionalProfileImages,
@@ -121,6 +125,7 @@ export interface PublicRow {
   bonus_bumped_at?: Date | null;
   [key: string]: unknown;
 }
+
 const professionalPageInput = z
   .string()
   .regex(/^[1-9][0-9]{0,8}$/)
@@ -132,27 +137,6 @@ const professionalNameSearch = z
   .max(120)
   .refine((value) => !value.includes('\0'))
   .default('');
-function publicAffiliatedAgencies(agentId: 'i.agent_id' | 'profile.agent_id') {
-  return `SELECT DISTINCT p.id,p.display_name AS name
-          ${visibleProfessionals} AND p.agency_id IS NOT NULL AND EXISTS (
-            SELECT 1 FROM memberships m
-            WHERE m.user_id=${agentId} AND m.organization_id=p.agency_id AND m.active
-          )`;
-}
-
-const publicWrittenReview = "v.state='approved' AND v.body<>''";
-const publicReviewOrder = 'v.created_at DESC,v.id DESC';
-// POSIX space alone can omit the Unicode separators in databases using C locale.
-const reviewSpaces = String.raw`U&'[[:space:]\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF]+'`;
-const recentProfessionalReviewExcerpt = `(
-  SELECT CASE WHEN char_length(excerpt.text)>160
-         THEN rtrim(left(excerpt.text,159),' …') || '…' ELSE excerpt.text END
-  FROM professional_reviews v
-  CROSS JOIN LATERAL (SELECT btrim(regexp_replace(v.body,${reviewSpaces},' ','g')) AS text) excerpt
-  WHERE v.profile_id=p.id AND ${publicWrittenReview} AND excerpt.text<>''
-  ORDER BY ${publicReviewOrder} LIMIT 1
-)`;
-
 interface IndexedRow extends PublicRow {
   sale_type?: string | null;
   prepayment?: string | null;
@@ -325,13 +309,19 @@ export class Search {
       ProfessionalFacts & {
         id: string;
         name: string;
+        nameParts: ProfessionalNameParts | null;
+        experienceYears?: number | null;
         published: boolean;
         regionCodes: string[];
         imageId: string | null;
       }
     >(
       `SELECT p.id, p.image_id AS "imageId", p.display_name AS name, p.published_at IS NOT NULL AS published,
-              ${professionalDetails()}, rating.rating, rating."reviewCount",
+              CASE WHEN p.display_name = p.name_last || ' ' || p.name_first || COALESCE(' ' || p.name_middle, '')
+                THEN jsonb_build_object('lastName',p.name_last,'firstName',p.name_first,'middleName',p.name_middle)
+              END AS "nameParts",
+              ${ownerColumn === 'agent_id' ? 'p.experience_years AS "experienceYears",' : ''}
+              ${professionalDetails(true)}, rating.*,
               ARRAY(SELECT r.region_code FROM public_professional_regions r WHERE r.profile_id=p.id ORDER BY r.region_code) AS "regionCodes"
        FROM public_professional_profiles p CROSS JOIN LATERAL (${professionalRating('p.id')}) rating WHERE p.${ownerColumn}=$1`,
       [id],
@@ -342,7 +332,16 @@ export class Search {
   async saveProfessional(actor: Actor, body: unknown, agencyId?: string) {
     if (!agencyId && actor.role !== 'agent') throw new ForbiddenException();
     const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
+    const ownerId = agencyId ?? actor.id;
     const input = parse(professionalProfileInput, body);
+    const { nameParts, experienceYears } = input;
+    if (agencyId && nameParts)
+      throw new BadRequestException('Укажите название агентства');
+    if (agencyId && experienceYears !== undefined)
+      throw new BadRequestException(
+        'Стаж можно указать только в профиле агента',
+      );
+    const name = nameParts ? professionalDisplayName(nameParts) : input.name;
     const regions = [...new Set(input.regionCodes)];
     for (const region of regions) this.regions.assertConfigured(region);
     if (!agencyId && input.publicInn != null)
@@ -362,46 +361,35 @@ export class Search {
     if (input.published && !regions.length)
       throw new BadRequestException('Select at least one work region');
     return this.db.transaction(async (sql) => {
-      const {
-        rows: [user],
-      } = await sql.query(
-        `SELECT role, active, registration_approval_state, email_verified_at, phone_verified_at
-         FROM users WHERE id=$1 FOR UPDATE`,
-        [actor.id],
+      await this.assertProfessionalWrite(
+        sql,
+        actor,
+        agencyId,
+        input.published === true,
       );
-      if (
-        !user?.active ||
-        (!agencyId && user.role !== 'agent') ||
-        (input.published &&
-          (user.registration_approval_state !== 'approved' ||
-            !user.email_verified_at ||
-            !user.phone_verified_at))
-      )
-        throw new ForbiddenException();
-      if (agencyId) {
-        const permission = await this.organizations.permission(
-          actor,
-          agencyId,
-          true,
-          sql,
-        );
-        if (permission.kind !== 'agency') throw new ForbiddenException();
-      }
+      // Check visibility on the conflicting row itself, including a concurrent agency creation.
       const {
         rows: [profile],
       } = await sql.query<{ id: string }>(
         `INSERT INTO public_professional_profiles AS p
-           (${ownerColumn},display_name,published_at,services,specializations,public_inn,about,show_rating,allow_chat,website_url)
-         VALUES ($1,$2,CASE WHEN $3 THEN now() END,COALESCE($4::text[],'{}'),COALESCE($5::text[],'{}'),$6,COALESCE($8::text,''),COALESCE($9::boolean,true),COALESCE($10::boolean,true),$11)
+           (${ownerColumn},display_name,published_at,services,specializations,public_inn,about,show_rating,allow_chat,website_url,name_last,name_first,name_middle,experience_years)
+         VALUES ($1,$2,CASE WHEN $3::boolean THEN now() END,COALESCE($4::text[],'{}'),COALESCE($5::text[],'{}'),$6,COALESCE($8::text,''),COALESCE($9::boolean,true),COALESCE($10::boolean,true),$11,$13,$14,$15,$17)
          ON CONFLICT (${ownerColumn}) DO UPDATE SET display_name=EXCLUDED.display_name,
-           published_at=EXCLUDED.published_at,services=COALESCE($4,p.services),
+           published_at=CASE WHEN $3::boolean IS NULL THEN p.published_at ELSE EXCLUDED.published_at END,
+           services=COALESCE($4,p.services),
            specializations=COALESCE($5,p.specializations),
            show_rating=COALESCE($9,p.show_rating),allow_chat=COALESCE($10,p.allow_chat),about=COALESCE($8,p.about),public_inn=CASE WHEN $7 THEN EXCLUDED.public_inn ELSE p.public_inn END,
-           website_url=CASE WHEN $12 THEN EXCLUDED.website_url ELSE p.website_url END RETURNING id`,
+           website_url=CASE WHEN $12 THEN EXCLUDED.website_url ELSE p.website_url END,
+           name_last=CASE WHEN EXCLUDED.name_last IS NULL AND p.display_name=EXCLUDED.display_name THEN p.name_last ELSE EXCLUDED.name_last END,
+           name_first=CASE WHEN EXCLUDED.name_last IS NULL AND p.display_name=EXCLUDED.display_name THEN p.name_first ELSE EXCLUDED.name_first END,
+           name_middle=CASE WHEN EXCLUDED.name_last IS NULL AND p.display_name=EXCLUDED.display_name THEN p.name_middle ELSE EXCLUDED.name_middle END,
+           experience_years=CASE WHEN $18::boolean THEN EXCLUDED.experience_years ELSE p.experience_years END
+         WHERE $3::boolean IS NOT NULL OR p.published_at IS NULL OR $16::boolean
+         RETURNING id`,
         [
-          agencyId ?? actor.id,
-          input.name,
-          input.published,
+          ownerId,
+          name,
+          input.published ?? null,
           input.services ? [...new Set(input.services)] : null,
           input.specializations ? [...new Set(input.specializations)] : null,
           input.publicInn ?? null,
@@ -411,9 +399,16 @@ export class Search {
           input.allowChat ?? null,
           input.websiteUrl ?? null,
           input.websiteUrl !== undefined,
+          nameParts?.lastName ?? null,
+          nameParts?.firstName ?? null,
+          nameParts?.middleName ?? null,
+          regions.length > 0,
+          experienceYears ?? null,
+          experienceYears !== undefined,
         ],
       );
-      if (!profile) throw new Error('Profile save returned no row');
+      if (!profile)
+        throw new BadRequestException('Select at least one work region');
       await sql.query(
         'DELETE FROM public_professional_regions WHERE profile_id=$1 AND NOT(region_code=ANY($2::text[]))',
         [profile.id, regions],
@@ -433,11 +428,66 @@ export class Search {
             : JSON.stringify(input.districts),
         ],
       );
-      return this.readProfessionalProfile(
+      return this.readProfessionalProfile(sql, ownerColumn, ownerId);
+    });
+  }
+  private async assertProfessionalWrite(
+    sql: Sql,
+    actor: Actor,
+    agencyId: string | undefined,
+    publish: boolean,
+  ) {
+    const [user] = await this.db.rows(
+      `SELECT id FROM users WHERE id=$1 AND active AND ($2::boolean OR role='agent')
+       AND (NOT $3::boolean OR (registration_approval_state='approved'
+         AND email_verified_at IS NOT NULL AND phone_verified_at IS NOT NULL)) FOR SHARE`,
+      [actor.id, Boolean(agencyId), publish],
+      sql,
+    );
+    if (!user) throw new ForbiddenException();
+    if (agencyId) {
+      const permission = await this.organizations.permission(
+        actor,
+        agencyId,
+        true,
         sql,
-        ownerColumn,
-        agencyId ?? actor.id,
       );
+      if (permission.kind !== 'agency') throw new ForbiddenException();
+    }
+  }
+  async setProfessionalPublication(
+    actor: Actor,
+    body: unknown,
+    agencyId?: string,
+  ) {
+    if (!agencyId && actor.role !== 'agent') throw new ForbiddenException();
+    const { published } = parse(professionalPublicationInput, body);
+    const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
+    const ownerId = agencyId ?? actor.id;
+    return this.db.transaction(async (sql) => {
+      await this.assertProfessionalWrite(sql, actor, agencyId, published);
+      const [profile] = await this.db.rows<{ id: string; published: boolean }>(
+        `SELECT id,published_at IS NOT NULL AS published
+         FROM public_professional_profiles WHERE ${ownerColumn}=$1 FOR UPDATE`,
+        [ownerId],
+        sql,
+      );
+      if (!profile) throw new NotFoundException();
+      if (published) {
+        const [region] = await this.db.rows(
+          'SELECT 1 FROM public_professional_regions WHERE profile_id=$1 LIMIT 1',
+          [profile.id],
+          sql,
+        );
+        if (!region)
+          throw new BadRequestException('Select at least one work region');
+      }
+      if (profile.published !== published)
+        await sql.query(
+          'UPDATE public_professional_profiles SET published_at=CASE WHEN $2::boolean THEN now() END WHERE id=$1',
+          [profile.id, published],
+        );
+      return this.readProfessionalProfile(sql, ownerColumn, ownerId);
     });
   }
   async professionals(query: unknown) {
@@ -467,20 +517,20 @@ export class Search {
     const agencyId =
       kind === 'agent' ? parse(uuid.optional(), agency) : undefined;
     const offset = kind ? (page - 1) * 12 : 0;
-    const [directory] = await publicCertificateRows<{
+    const [directory] = await this.db.rows<{
       items: (Partial<ProfessionalCard> & {
         id: string;
         name: string;
         kind: 'agent' | 'agency';
         reviewExcerpt?: string | null;
+        experienceYears?: number | null;
         agencies?: { id: string; name: string }[];
         agencyCount?: number;
       })[];
       counts: { agent: number; agency: number };
       agencyFilter: { id: string; name: string } | null;
     }>(
-      this.db,
-      (certificatePredicate) => `WITH agency_filter AS (
+      `WITH agency_filter AS (
         SELECT DISTINCT p.id,p.agency_id,p.display_name AS name
         ${visibleProfessionals} AND p.id=$9::uuid AND p.agency_id IS NOT NULL
       ), visible AS (
@@ -510,6 +560,7 @@ export class Search {
               ) || CASE WHEN $2::text IS NULL THEN '{}'::jsonb ELSE to_jsonb(details) END
               || CASE WHEN $2='agent' THEN (
                 SELECT jsonb_build_object(
+                  'experienceYears',p.experience_years,
                   'agencies',COALESCE(jsonb_agg(jsonb_build_object('id',a.id,'name',a.name) ORDER BY a.position)
                     FILTER (WHERE a.position<=2),'[]'::jsonb),
                   'agencyCount',count(*)::int
@@ -519,7 +570,7 @@ export class Search {
               ) ELSE '{}'::jsonb END
               ORDER BY i.kind,i.position), '[]'::jsonb)
               FROM page_items i JOIN public_professional_profiles p ON p.id=i.id
-              CROSS JOIN LATERAL (SELECT p.image_id AS "imageId",${professionalDetails(certificatePredicate)},rating.*,
+              CROSS JOIN LATERAL (SELECT p.image_id AS "imageId",${professionalDetails()},rating.*,
                 CASE WHEN $2::text IS NOT NULL THEN ${recentProfessionalReviewExcerpt} END AS "reviewExcerpt",
                 (SELECT count(*)::int FROM listings l JOIN public_search_listings v ON v.id=l.id
                   WHERE (p.agent_id IS NOT NULL AND l.seller_id=p.agent_id)
@@ -567,65 +618,130 @@ export class Search {
     );
     return { items: rows.slice(0, pageSize), hasMore: rows.length > pageSize };
   }
+  async professionalTeam(id: string, query: unknown) {
+    const { q, page } = parse(
+      z.object({
+        q: z
+          .string()
+          .trim()
+          .max(100)
+          .refine((value) => !value.includes('\0'))
+          .default(''),
+        page: professionalPageInput,
+      }),
+      query,
+    );
+    const pageSize = 12;
+    const offset = (page - 1) * pageSize;
+    const [team] = await this.db.rows<{
+      items: (Pick<
+        ProfessionalCard,
+        'rating' | 'reviewCount' | 'writtenReviewCount' | 'imageId'
+      > & {
+        id: string;
+        name: string;
+        kind: 'agent';
+      })[];
+      total: number;
+      matched: number;
+    }>(
+      `WITH agency AS (
+         SELECT DISTINCT p.agency_id
+         ${visibleProfessionals} AND p.id=$1 AND p.agency_id IS NOT NULL
+       ), team AS (
+         SELECT DISTINCT p.id,p.display_name AS name,p.image_id,p.show_rating,
+           professional_directory_text(p.display_name) AS search_name
+         ${visibleProfessionals} AND p.agent_id IS NOT NULL AND EXISTS (
+           SELECT 1 FROM agency a JOIN memberships m ON m.organization_id=a.agency_id
+           WHERE m.user_id=p.agent_id AND m.active
+         )
+       ), matched AS (
+         SELECT * FROM team WHERE NOT EXISTS (
+           SELECT 1 FROM unnest($2::text[]) AS query(term)
+           WHERE strpos(search_name,professional_directory_text(term))=0
+         )
+       ), page_items AS (
+         SELECT * FROM matched ORDER BY search_name,name,id LIMIT $4::int OFFSET $3::bigint
+       )
+       SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'id',p.id,'name',p.name,'kind','agent','imageId',p.image_id,
+          'rating',scores.rating,'reviewCount',scores."reviewCount",
+          'writtenReviewCount',scores."writtenReviewCount"
+        ) ORDER BY p.search_name,p.name,p.id)
+        FROM page_items p CROSS JOIN LATERAL (${publicProfessionalRating('p')}) scores), '[]'::jsonb) AS items,
+        (SELECT count(*)::int FROM team) AS total,
+        (SELECT count(*)::int FROM matched) AS matched
+       FROM agency`,
+      [parse(uuid, id), q ? q.split(/\s+/u) : [], offset, pageSize],
+    );
+    if (!team) throw new NotFoundException();
+    return { ...team, page, hasMore: offset + pageSize < team.matched };
+  }
   async professional(
     id: string,
     region: unknown = undefined,
     page: unknown = undefined,
+    requestedDeal: unknown = undefined,
   ) {
-    const pageNumber = parse(
-      z
-        .string()
-        .regex(/^[1-9][0-9]{0,8}$/)
-        .transform(Number)
-        .default(1),
-      page,
-    );
+    const pageNumber = parse(professionalPageInput, page);
     const pageSize = 12;
     const regionCode = parse(regionCodeSchema.optional(), region);
+    const deal = parse(z.enum(['sale', 'rent']).optional(), requestedDeal);
     if (regionCode) this.regions.assertConfigured(regionCode);
-    const [profile] = await publicCertificateRows<
+    const [profile] = await this.db.rows<
       ProfessionalCard & {
         id: string;
         name: string;
         kind: 'agent' | 'agency';
+        experienceYears: number | null;
         agencies: { id: string; name: string }[];
         regionCodes: string[];
         listings: unknown[];
+        listingDeals: ('sale' | 'rent')[];
+        listingPortfolioCount: number;
         listingCount: number;
         listingPageCount: number;
         listingCountsByRegion: Record<string, number>;
       }
     >(
-      this.db,
-      (certificatePredicate) => `WITH profile AS (
-        SELECT p.id, p.agent_id, p.agency_id, p.display_name AS name, p.image_id AS "imageId", p.show_rating,
-              ${professionalDetails(certificatePredicate)},
+      `WITH profile AS (
+        SELECT p.id, p.agent_id, p.agency_id, p.display_name AS name, p.image_id AS "imageId",p.show_rating,p.experience_years,
+              ${professionalDetails()},
               CASE WHEN p.agent_id IS NULL THEN 'agency' ELSE 'agent' END AS kind,
               array_agg(r.region_code ORDER BY r.region_code) AS "regionCodes"
        ${visibleProfessionals} AND p.id = $1
        GROUP BY p.id, p.display_name, p.agent_id, p.agency_id
        ), scoped_listings AS (
          SELECT v.id, v.title, v.price, v.deal_type, v.address,
-                v.attributes, v.published_at, v.region_code
+                v.attributes, v.published_at, v.region_code,
+                CASE WHEN v.deal_type='sale' THEN 'sale' ELSE 'rent' END AS deal_group
          FROM profile
          JOIN listings l ON (profile.agent_id IS NOT NULL AND l.seller_id = profile.agent_id)
                           OR (profile.agency_id IS NOT NULL AND l.organization_id = profile.agency_id)
          JOIN public_search_listings v ON v.id = l.id
+       ), inventory AS (
+         SELECT count(*)::int AS "listingPortfolioCount",
+                COALESCE(array_agg(DISTINCT deal_group ORDER BY deal_group DESC), '{}') AS "listingDeals"
+         FROM scoped_listings
+       ), filtered_listings AS (
+         SELECT * FROM scoped_listings WHERE $5::text IS NULL OR deal_group=$5
        ), counts AS (
-         SELECT region_code, count(*) AS total FROM scoped_listings GROUP BY region_code
+         SELECT region_code, count(*) AS total FROM filtered_listings GROUP BY region_code
        )
        SELECT profile.id, profile.name, profile.kind, profile."regionCodes", profile."imageId",
-              profile.services,profile.specializations,profile.districts,profile.certificates,profile."showRating",profile."allowChat",profile."officeAddresses",profile.about,profile."publicInn",profile."websiteUrl",rating.*,
+              profile.experience_years AS "experienceYears",
+              profile.services,profile.specializations,profile.districts,profile.certificates,profile."certificateDocuments",profile."showRating",profile."allowChat",profile."officeAddresses",profile.about,profile."publicInn",profile."websiteUrl",rating.*,
               COALESCE((SELECT jsonb_agg(agency ORDER BY agency.name,agency.id)
                 FROM (${publicAffiliatedAgencies('profile.agent_id')}) agency), '[]'::jsonb) AS agencies,
               COALESCE(listings.items, '[]'::jsonb) AS listings,
-
+              inventory."listingDeals", inventory."listingPortfolioCount",
               (SELECT COALESCE(sum(total), 0)::int FROM counts) AS "listingCount",
               (SELECT ceil(COALESCE(sum(total), 0) / $4::int)::int
                  FROM counts WHERE $2::text IS NULL OR region_code = $2) AS "listingPageCount",
               (SELECT COALESCE(jsonb_object_agg(region_code, total)
                 FILTER (WHERE region_code IS NOT NULL), '{}'::jsonb) FROM counts) AS "listingCountsByRegion"
-       FROM profile CROSS JOIN LATERAL (${publicProfessionalRating('profile')}) rating
+       FROM profile CROSS JOIN inventory
+       CROSS JOIN LATERAL (${publicProfessionalRating('profile')}) rating
        LEFT JOIN LATERAL (
          SELECT jsonb_agg(item ORDER BY item.published_at DESC, item.id DESC) AS items
          FROM (
@@ -640,7 +756,7 @@ export class Search {
                       AND m.kind = 'photo' AND m.variants ? 'small'
                     ORDER BY ${listingPhotoOrder} LIMIT 1
                   ), '[]'::jsonb) AS media
-           FROM scoped_listings public
+           FROM filtered_listings public
            WHERE ($2::text IS NULL OR public.region_code = $2)
            ORDER BY public.published_at DESC, public.id DESC LIMIT $4::int OFFSET $3::bigint
          ) item
@@ -650,10 +766,12 @@ export class Search {
         regionCode ?? null,
         (pageNumber - 1) * pageSize,
         pageSize,
+        deal ?? null,
       ],
     );
     if (!profile) throw new NotFoundException();
-    return profile;
+    const { experienceYears, ...detail } = profile;
+    return detail.kind === 'agent' ? { ...detail, experienceYears } : detail;
   }
   async regionCounts() {
     const rows = await this.db.rows<{
@@ -1580,6 +1698,12 @@ export class SearchController {
   ) {
     return this.search.saveProfessional(actor, body);
   }
+  @Patch('professional-profile/publication') publishProfessional(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+  ) {
+    return this.search.setProfessionalPublication(actor, body);
+  }
   @Get('professional-profile/agency/:id') agencyProfile(
     @CurrentActor() actor: Actor,
     @Param('id') id: string,
@@ -1593,6 +1717,13 @@ export class SearchController {
   ) {
     return this.search.saveProfessional(actor, body, id);
   }
+  @Patch('professional-profile/agency/:id/publication') publishAgencyProfile(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.search.setProfessionalPublication(actor, body, id);
+  }
   @Public() @Get('professionals') professionals(@Query() query: unknown) {
     return this.search.professionals(query);
   }
@@ -1605,8 +1736,15 @@ export class SearchController {
     @Param('id') id: string,
     @Query('regionCode') region: unknown,
     @Query('page') page: unknown,
+    @Query('deal') deal: unknown,
   ) {
-    return this.search.professional(id, region, page);
+    return this.search.professional(id, region, page, deal);
+  }
+  @Public() @Get('professionals/:id/team') professionalTeam(
+    @Param('id') id: string,
+    @Query() query: unknown,
+  ) {
+    return this.search.professionalTeam(id, query);
   }
   @Public() @Get('countryside') countryside(@Query() query: unknown) {
     return this.search.countrysidePage(query);

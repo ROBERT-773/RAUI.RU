@@ -9,6 +9,7 @@ import {
   Injectable,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Put,
   Res,
@@ -28,8 +29,13 @@ import { Database, type Sql } from '../database/database';
 import { uploadSchema, validateImage } from '../media/media';
 import { ObjectStorage } from '../media/storage';
 import { Organizations } from '../organizations/organizations';
-import { publicCertificateRows } from './public-certificate-visibility';
 import { visibleProfessionals } from './public-profile-visibility';
+import {
+  type CertificateDocument,
+  prepareProfessionalCertificate,
+  professionalCertificateInput,
+  professionalCertificateVisibility,
+} from './certificate-files';
 
 export const professionalImageInput = uploadSchema
   .pick({ filename: true, mime: true, base64: true })
@@ -37,6 +43,13 @@ export const professionalImageInput = uploadSchema
   .strict();
 const objectKey = (imageId: string) => `profile-images/${imageId}.webp`;
 type Profile = { id: string; imageId: string | null };
+type CertificateFile = {
+  image: Buffer | null;
+  objectKey: string | null;
+  mediaType: CertificateDocument['mediaType'];
+};
+const certificateFileFields = `c.image,c.object_key AS "objectKey",c.media_type AS "mediaType"`;
+const certificateDocumentFields = `id,published,media_type AS "mediaType",title`;
 
 @Injectable()
 export class ProfessionalProfileImages {
@@ -111,78 +124,124 @@ export class ProfessionalProfileImages {
       .catch(() => {
         throw new BadRequestException('Не удалось прочитать изображение.');
       });
-    const imageId = randomUUID(),
-      key = objectKey(imageId);
+    const imageId = randomUUID();
+    return this.storeProfileObject(
+      imageId,
+      objectKey(imageId),
+      bytes,
+      'image/webp',
+      'Не удалось сохранить изображение.',
+      () =>
+        this.db.transaction(async (sql) => {
+          const profile = await this.editor(sql, actor, agencyId);
+          this.expectImage(profile, input.expectedImageId);
+          await this.consumeProfileUpload(
+            sql,
+            imageId,
+            'Срок загрузки истёк. Загрузите изображение повторно.',
+          );
+          await sql.query(
+            'UPDATE public_professional_profiles SET image_id=$2 WHERE id=$1',
+            [profile.id, imageId],
+          );
+          return { imageId };
+        }),
+    );
+  }
+
+  private async storeProfileObject<T>(
+    id: string,
+    key: string,
+    bytes: Buffer,
+    mediaType: CertificateDocument['mediaType'],
+    failure: string,
+    commit: () => Promise<T>,
+  ) {
     // Reserve the new object before writing. A lost storage or commit response
     // leaves either the reference or a durable, retryable cleanup reservation.
     await this.db.rows(
       "INSERT INTO professional_photo_cleanup(media_id,object_keys,available_at) VALUES($1,$2,clock_timestamp()+interval '1 day')",
-      [imageId, [key]],
+      [id, [key]],
     );
     try {
-      await this.storage.put(key, bytes, 'image/webp').catch(() => {
-        throw new ServiceUnavailableException(
-          'Не удалось сохранить изображение.',
-        );
+      await this.storage.put(key, bytes, mediaType).catch(() => {
+        throw new ServiceUnavailableException(failure);
       });
-      return await this.db.transaction(async (sql) => {
-        const profile = await this.editor(sql, actor, agencyId);
-        this.expectImage(profile, input.expectedImageId);
-        const consumed = await sql.query(
-          'DELETE FROM professional_photo_cleanup WHERE media_id=$1 AND NOT cleaning AND available_at>clock_timestamp()',
-          [imageId],
-        );
-        if (!consumed.rowCount)
-          throw new ConflictException(
-            'Срок загрузки истёк. Загрузите изображение повторно.',
-          );
-        await sql.query(
-          'UPDATE public_professional_profiles SET image_id=$2 WHERE id=$1',
-          [profile.id, imageId],
-        );
-        return { imageId };
-      });
+      return await commit();
     } catch (error) {
       // On an ambiguous commit a promoted reference has no reservation to release.
       await this.db
         .rows(
           'UPDATE professional_photo_cleanup SET available_at=clock_timestamp() WHERE media_id=$1 AND NOT cleaning',
-          [imageId],
+          [id],
         )
-        .catch(() => console.error('profile_image_cleanup_deferred'));
+        .catch(() => console.error('profile_object_cleanup_deferred'));
       throw error;
     }
   }
 
-  async addCertificate(actor: Actor, body: unknown, agencyId?: string) {
-    const input = parse(
-      uploadSchema.pick({ filename: true, mime: true, base64: true }).strict(),
-      body,
+  private async consumeProfileUpload(sql: Sql, id: string, expired: string) {
+    const consumed = await sql.query(
+      'DELETE FROM professional_photo_cleanup WHERE media_id=$1 AND NOT cleaning AND available_at>clock_timestamp()',
+      [id],
     );
+    if (!consumed.rowCount) throw new ConflictException(expired);
+  }
+
+  async addCertificate(actor: Actor, body: unknown, agencyId?: string) {
+    const input = parse(professionalCertificateInput, body);
     await this.db.transaction((sql) => this.editor(sql, actor, agencyId));
-    const original = Buffer.from(input.base64, 'base64');
-    await validateImage(original, input.mime, input.filename);
-    const bytes = await sharp(original, { limitInputPixels: 40_000_000 })
-      .autoOrient()
-      .resize({
-        width: 1600,
-        height: 1600,
-        fit: 'inside',
-        withoutEnlargement: true,
-      })
-      .webp()
-      .toBuffer();
-    if (bytes.length > 2097152)
-      throw new BadRequestException('Уменьшите размер изображения.');
+    const { bytes, mediaType } = await prepareProfessionalCertificate(input);
+    const id = randomUUID();
+    const key = `profile-certificates/${id}.${mediaType === 'application/pdf' ? 'pdf' : 'webp'}`;
+    return this.storeProfileObject(
+      id,
+      key,
+      bytes,
+      mediaType,
+      'Не удалось сохранить сертификат.',
+      () =>
+        this.db.transaction(async (sql) => {
+          const profile = await this.editor(sql, actor, agencyId);
+          await this.consumeProfileUpload(
+            sql,
+            id,
+            'Срок загрузки истёк. Загрузите сертификат повторно.',
+          );
+          const [added] = await this.db.rows<CertificateDocument>(
+            `INSERT INTO professional_certificates(id,profile_id,media_type,object_key,title)
+           SELECT $1,$2,$3,$4,$5 WHERE (SELECT count(*) FROM professional_certificates WHERE profile_id=$2)<10
+           RETURNING ${certificateDocumentFields}`,
+            [id, profile.id, mediaType, key, input.title || null],
+            sql,
+          );
+          if (!added)
+            throw new ConflictException(
+              'Можно добавить до десяти сертификатов.',
+            );
+          return added;
+        }),
+    );
+  }
+
+  async setCertificateVisibility(
+    actor: Actor,
+    rawId: string,
+    body: unknown,
+    agencyId?: string,
+  ) {
+    const id = parse(uuid, rawId);
+    const { published } = parse(professionalCertificateVisibility, body);
     return this.db.transaction(async (sql) => {
       const profile = await this.editor(sql, actor, agencyId);
-      const result = await sql.query(
-        'INSERT INTO professional_certificates(profile_id,image) SELECT $1,$2 WHERE (SELECT count(*) FROM professional_certificates WHERE profile_id=$1)<10 RETURNING id',
-        [profile.id, bytes],
+      const [updated] = await this.db.rows<CertificateDocument>(
+        `UPDATE professional_certificates SET published=$3 WHERE profile_id=$1 AND id=$2
+         RETURNING ${certificateDocumentFields}`,
+        [profile.id, id, published],
+        sql,
       );
-      if (!result.rowCount)
-        throw new ConflictException('Можно добавить до десяти сертификатов.');
-      return result.rows[0];
+      if (!updated) throw new NotFoundException();
+      return updated;
     });
   }
   async removeCertificate(actor: Actor, id: string, agencyId?: string) {
@@ -195,17 +254,72 @@ export class ProfessionalProfileImages {
       return { removed: true };
     });
   }
-  async certificate(id: string, certificate: string, res: Response) {
-    const [file] = await publicCertificateRows<{ image: Buffer }>(
-      this.db,
-      (predicate) => `SELECT cert.image FROM professional_certificates cert
-      WHERE cert.id=$2 AND ${predicate}
-        AND EXISTS(SELECT 1 ${visibleProfessionals} AND p.id=$1 AND p.id=cert.profile_id)`,
-      [parse(uuid, id), parse(uuid, certificate)],
-    );
+  private async serveCertificate(
+    lookup: () => Promise<CertificateFile | undefined>,
+    res: Response,
+  ) {
+    const file = await lookup();
     if (!file) throw new NotFoundException();
+    let bytes = file.image;
+    if (file.objectKey) {
+      try {
+        bytes = await this.storage.get(file.objectKey);
+      } catch {
+        if (!(await lookup())) throw new NotFoundException();
+        throw new ServiceUnavailableException(
+          'Сертификат временно недоступен.',
+        );
+      }
+      // Recheck because storage may have returned after deletion, hiding or loss of access.
+      if (!(await lookup())) throw new NotFoundException();
+    }
+    if (!bytes?.length)
+      throw new ServiceUnavailableException('Сертификат временно недоступен.');
     res.setHeader('Cache-Control', 'private, no-store');
-    res.type('image/webp').send(file.image);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (file.mediaType === 'application/pdf')
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="certificate.pdf"',
+      );
+    res.type(file.mediaType).send(bytes);
+  }
+
+  ownerCertificate(
+    actor: Actor,
+    rawId: string,
+    res: Response,
+    agencyId?: string,
+  ) {
+    const id = parse(uuid, rawId);
+    return this.serveCertificate(
+      () =>
+        this.db.transaction(async (sql) => {
+          const profile = await this.editor(sql, actor, agencyId);
+          const [file] = await this.db.rows<CertificateFile>(
+            `SELECT ${certificateFileFields} FROM professional_certificates c WHERE c.profile_id=$1 AND c.id=$2`,
+            [profile.id, id],
+            sql,
+          );
+          return file;
+        }),
+      res,
+    );
+  }
+
+  certificate(id: string, certificate: string, res: Response) {
+    const args = [parse(uuid, id), parse(uuid, certificate)];
+    return this.serveCertificate(
+      async () =>
+        (
+          await this.db.rows<CertificateFile>(
+            `SELECT ${certificateFileFields} FROM professional_certificates c
+         WHERE c.id=$2 AND c.published AND EXISTS(SELECT 1 ${visibleProfessionals} AND p.id=$1 AND p.id=c.profile_id)`,
+            args,
+          )
+        )[0],
+      res,
+    );
   }
 
   async remove(actor: Actor, id: string, agencyId?: string) {
@@ -312,6 +426,30 @@ export class ProfessionalProfileImageController {
     @Param('agencyId') agencyId?: string,
   ) {
     return this.images.addCertificate(actor, body, agencyId);
+  }
+  @Patch([
+    'professional-profile/certificates/:cert',
+    'professional-profile/agency/:agencyId/certificates/:cert',
+  ])
+  setCertificateVisibility(
+    @CurrentActor() actor: Actor,
+    @Param('cert') cert: string,
+    @Body() body: unknown,
+    @Param('agencyId') agencyId?: string,
+  ) {
+    return this.images.setCertificateVisibility(actor, cert, body, agencyId);
+  }
+  @Get([
+    'professional-profile/certificates/:cert',
+    'professional-profile/agency/:agencyId/certificates/:cert',
+  ])
+  ownerCertificate(
+    @CurrentActor() actor: Actor,
+    @Param('cert') cert: string,
+    @Res() res: Response,
+    @Param('agencyId') agencyId?: string,
+  ) {
+    return this.images.ownerCertificate(actor, cert, res, agencyId);
   }
   @Delete([
     'professional-profile/certificates/:cert',

@@ -10,6 +10,16 @@ export const visibleProfessionals = `
             OR (o.active AND o.kind = 'agency'))
 `;
 
+export function publicAffiliatedAgencies(
+  agentId: 'i.agent_id' | 'profile.agent_id',
+) {
+  return `SELECT DISTINCT p.id,p.display_name AS name
+          ${visibleProfessionals} AND p.agency_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM memberships m
+            WHERE m.user_id=${agentId} AND m.organization_id=p.agency_id AND m.active
+          )`;
+}
+
 /** Linked legacy accounts can predate today's profile. For an agency require a matching agency owner and organization name. */
 export const profileRegistrationMonth = `to_char(coalesce((
   SELECT legacy.registered_at FROM legacy_registration_accounts legacy

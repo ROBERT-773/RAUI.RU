@@ -35,6 +35,20 @@ async function proxy(
         isUuid(path[3]) &&
         path[4] === 'decision' &&
         request.method === 'POST'));
+  const reviewAppeals =
+    path[1] === 'admin' && path[2] === 'professional-review-appeals';
+  const validAppealPage =
+    !request.nextUrl.search ||
+    (request.nextUrl.searchParams.size === 1 &&
+      /^[1-9][0-9]{0,8}$/.test(request.nextUrl.searchParams.get('page') ?? ''));
+  const reviewAppealRoute =
+    reviewAppeals &&
+    ((path.length === 3 && request.method === 'GET' && validAppealPage) ||
+      (path.length === 5 &&
+        isUuid(path[3]) &&
+        path[4] === 'decision' &&
+        request.method === 'POST' &&
+        !request.nextUrl.search));
   const phoneOtpPrefix =
     path.slice(0, 4).join('/') === 'v1/auth/verification/phone';
   const phoneOtpOperation =
@@ -265,23 +279,46 @@ async function proxy(
     request.method === 'PUT' &&
     !request.nextUrl.search;
   const myProfile = path[2] === 'professional-profile';
-  const imageIndex = myProfile && path[3] === 'agency' ? 5 : myProfile ? 3 : 4;
+  const assetIndex = myProfile && path[3] === 'agency' ? 5 : myProfile ? 3 : 4;
   const validProfile = myProfile
-    ? imageIndex === 3 || isUuid(path[4])
+    ? assetIndex === 3 || isUuid(path[4])
     : isUuid(path[3]);
   const uploadPicture =
     profilePictures &&
     validProfile &&
     myProfile &&
-    path[imageIndex] === 'image' &&
-    path.length === imageIndex + 1 &&
+    path[assetIndex] === 'image' &&
+    path.length === assetIndex + 1 &&
     request.method === 'PUT';
   const versionedPicture =
     validProfile &&
-    path[imageIndex] === 'image' &&
-    path.length === imageIndex + 2 &&
-    isUuid(path[imageIndex + 1]) &&
+    path[assetIndex] === 'image' &&
+    path.length === assetIndex + 2 &&
+    isUuid(path[assetIndex + 1]) &&
     (request.method === 'GET' || (myProfile && request.method === 'DELETE'));
+  const profileCertificates =
+    path[1] === 'search' &&
+    (myProfile || path[2] === 'professionals') &&
+    path.includes('certificates', 3);
+  const certificatePath =
+    profileCertificates &&
+    validProfile &&
+    path[assetIndex] === 'certificates' &&
+    !request.nextUrl.search;
+  const uploadCertificate =
+    certificatePath &&
+    myProfile &&
+    path.length === assetIndex + 1 &&
+    request.method === 'POST';
+  const certificateFile =
+    certificatePath &&
+    path.length === assetIndex + 2 &&
+    isUuid(path[assetIndex + 1]);
+  const readCertificate = certificateFile && request.method === 'GET';
+  const editCertificate =
+    certificateFile &&
+    myProfile &&
+    ['PATCH', 'DELETE'].includes(request.method);
   if (
     path[0] !== 'v1' ||
     (request.method === 'PUT' &&
@@ -292,6 +329,10 @@ async function proxy(
       !uploadPicture) ||
     (photoOrder && !photoOrderRoute) ||
     (profilePictures && !uploadPicture && !versionedPicture) ||
+    (profileCertificates &&
+      !uploadCertificate &&
+      !readCertificate &&
+      !editCertificate) ||
     (listingContacts && !listingContactsRoute) ||
     (accountContacts && !accountContactsRoute) ||
     (formDrafts &&
@@ -307,6 +348,7 @@ async function proxy(
       !publicApartmentPrices &&
       !listingAnalyticsRoute &&
       !reviewQueue &&
+      !reviewAppealRoute &&
       !adminDirectoryRoute &&
       !adminAuditRoute &&
       !launchInterest &&
@@ -380,8 +422,10 @@ async function proxy(
     // The API bounds streamed bodies before decoding them.
     const body =
       (uploadPicture ||
+        uploadCertificate ||
         launchInterest ||
         publicSupport ||
+        reviewAppealRoute ||
         publicListingEvent ||
         firstVisit ||
         publicApartmentPrices) &&
@@ -412,15 +456,42 @@ async function proxy(
         },
       );
     }
+    const responseType = response.headers.get('Content-Type');
+    const certificateType =
+      readCertificate && response.ok
+        ? responseType?.split(';', 1)[0]?.toLowerCase().trim()
+        : undefined;
+    if (
+      readCertificate &&
+      response.ok &&
+      certificateType !== 'image/webp' &&
+      certificateType !== 'application/pdf'
+    ) {
+      await response.body?.cancel();
+      return NextResponse.json(
+        { message: 'Не удалось прочитать сертификат.' },
+        {
+          status: 502,
+          headers: {
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        },
+      );
+    }
     const output = new NextResponse(response.body, {
       status: response.status,
       headers: {
-        'Content-Type':
-          response.headers.get('Content-Type') ?? 'application/json',
-        'Cache-Control': listingAnalyticsRoute
-          ? 'private, no-store'
-          : 'no-store',
+        'Content-Type': certificateType ?? responseType ?? 'application/json',
+        'Cache-Control':
+          listingAnalyticsRoute || reviewAppealRoute || profileCertificates
+            ? 'private, no-store'
+            : 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        ...(certificateType === 'application/pdf' && {
+          'Content-Disposition': 'attachment; filename="certificate.pdf"',
+          'Content-Security-Policy': 'sandbox',
+        }),
       },
     });
     for (const cookie of response.headers.getSetCookie())

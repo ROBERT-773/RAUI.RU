@@ -1,0 +1,177 @@
+.names {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 8px;
+}
+
+.names label {
+  display: block;
+  min-width: 0;
+  font-weight: 650;
+}
+
+.names label span {
+  color: #526878;
+  font-weight: 400;
+}
+
+.names label input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin-block-start: 4px;
+  font-size: 1rem;
+}
+
+.experience {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  font-weight: 650;
+}
+
+.experience input[type='number'] {
+  width: min(7rem, 100%);
+  min-width: 0;
+  block-size: max(44px, 2.75rem);
+  font-size: 1rem;
+}
+
+.experience .hint {
+  font-weight: 400;
+}
+
+.publication {
+  margin-block-start: 4px;
+  padding: 8px 10px;
+  border: 1px solid #d5e0e6;
+  border-radius: 8px;
+  background: #f5fafc;
+}
+
+.publication p {
+  margin: 0;
+}
+
+.publication p + p {
+  margin-block-start: 4px;
+}
+
+.hint {
+  margin: 0;
+  color: #526878;
+  font-size: 0.875rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+form .actions button {
+  min-height: 44px;
+  max-width: 100%;
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.actions button.publish {
+  border-color: #006a91;
+  background: #006a91;
+  color: #fff;
+}
+
+.actions button.publish:hover:not(:disabled) {
+  background: #005672;
+}
+
+.actions button.hide {
+  border-color: #b88d55;
+  background: #fff8eb;
+  color: #76501d;
+}
+
+.certificateSection {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.certificateSection > h3,
+.certificateSection > [role='status'] {
+  margin: 0;
+}
+.certificateList {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.certificateItem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.8rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #d5e0e6;
+  border-radius: 0.625rem;
+  background: #f5fafc;
+}
+.certificateItem a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 650;
+}
+.certificateActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.65rem;
+}
+.certificateActions :is(label, button) {
+  min-height: 44px;
+  max-width: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+}
+.certificateActions label > input[type='checkbox'] {
+  accent-color: var(--raui-brand-focus);
+}
+.certificateActions label > input[type='checkbox']:focus-visible {
+  outline-color: var(--raui-brand-focus);
+}
+.certificateActions button {
+  color: #8d3434;
+}
+.certificateForm {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: 0.65rem;
+}
+.certificateForm label {
+  min-width: 0;
+  margin: 0;
+}
+.certificateForm input {
+  min-height: 44px;
+  max-width: 100%;
+}
+.certificateForm button {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 44px;
+  margin: 0;
+  border-color: #006a91;
+  background: #006a91;
+  color: #fff;
+  font-size: 0.875rem;
+}

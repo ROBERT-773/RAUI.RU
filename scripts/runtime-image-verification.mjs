@@ -105,6 +105,17 @@ export const migrationNames = [
   '095_listing_photo_scenes.sql',
   '096_search_public_photos.sql',
   '097_listing_media_retirement.sql',
+  '098_inquiry_message_reads.sql',
+  '099_unread_notification_page.sql',
+  '100_realtor_client_selections.sql',
+  '101_realtor_client_notes.sql',
+  '102_account_notebook_notes.sql',
+  '103_support_reply_notifications.sql',
+  '104_professional_review_responses.sql',
+  '105_professional_profile_name.sql',
+  '106_professional_rating_without_text.sql',
+  '107_professional_certificate_documents.sql',
+  '108_professional_agent_experience.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');
