@@ -498,12 +498,17 @@ async function uploadDraftPhotos(
 }
 
 async function openDraftPreview(page: Page, draft: Locator) {
-  const openPreview = draft.getByRole('button', {
-    name: (await draft.locator('[data-price-actions]').count())
-      ? 'Предпросмотр'
-      : 'Перейти к предпросмотру',
-    exact: true,
-  });
+  const priceStep = (await draft.locator('[data-price-actions]').count()) > 0;
+  // On the mobile inventory bar, "Предпросмотр" only scrolls to the live view.
+  const openPreview =
+    !priceStep && test.info().project.use.isMobile
+      ? draft
+          .locator('[data-editor-bar]')
+          .getByRole('button', { name: 'К публикации', exact: true })
+      : draft.getByRole('button', {
+          name: priceStep ? 'Предпросмотр' : 'Перейти к предпросмотру',
+          exact: true,
+        });
   await expect(
     draft.locator('p').filter({
       hasText:
@@ -2823,6 +2828,7 @@ test('one click continues the same apartment draft during address autosave', asy
 
 test('gallery overflow preselects free slots and sends the HEIC original for conversion', async ({
   page,
+  browserName,
 }, info) => {
   test.setTimeout(220000);
   await login(page, `agent-${info.project.name}@e2e.test`, 'Кабинет риелтора');
@@ -3061,10 +3067,47 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
     await press(boxes.nth(7));
     await expect(boxes.nth(6)).not.toBeChecked();
     expect((await photos()).length).toBe(14);
-    // Parallel uploads may finish out of order. The wire format is a JSON
-    // metadata line followed by the original binary payload after the first LF.
-    const readUpload = (response: Response) => {
-      const bytes = response.request().postDataBuffer();
+    // WebKit omits Blob bodies from postDataBuffer(). Observe the immutable
+    // Blob passed to the real fetch, keyed by the same POST's idempotency key.
+    const observed =
+      browserName === 'webkit'
+        ? await page.evaluateHandle(() => {
+            const uploads = new Map<string, Blob>();
+            const original = window.fetch;
+            window.fetch = (input, init) => {
+              if (
+                input === '/api/v1/media' &&
+                init?.method === 'POST' &&
+                init.body instanceof Blob
+              ) {
+                const key = new Headers(init.headers).get('idempotency-key');
+                if (key) uploads.set(key, init.body);
+              }
+              return original.call(window, input, init);
+            };
+            return {
+              uploads,
+              restore: () => {
+                window.fetch = original;
+                uploads.clear();
+              },
+            };
+          })
+        : undefined;
+    const readUpload = async (response: Response) => {
+      const request = response.request();
+      let bytes = request.postDataBuffer();
+      if (!bytes?.length && observed) {
+        const key = request.headers()['idempotency-key'];
+        if (!key) throw new Error('Missing media upload key');
+        const raw = await observed.evaluate(async ({ uploads }, key) => {
+          const blob = uploads.get(key);
+          if (!blob) throw new Error('No matching media upload');
+          return Array.from(new Uint8Array(await blob.arrayBuffer()));
+        }, key);
+        bytes = Buffer.from(raw);
+      }
+      // Only the first line is JSON. Preserve all subsequent binary bytes.
       const lf = bytes?.indexOf(0x0a) ?? -1;
       if (!bytes || lf < 1) throw new Error('Missing upload metadata line');
       const metadata = JSON.parse(bytes.toString('utf8', 0, lf)) as {
@@ -3074,22 +3117,31 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       };
       return { metadata, payload: bytes.subarray(lf + 1) };
     };
-    const posted = page.waitForResponse(
-      (response) =>
-        endpoint(response, 'POST', '/api/v1/media') &&
-        readUpload(response).metadata.filename === chosen[0]!.name,
-    );
-    await press(add);
-    const response = await posted;
-    expect(response.request().headers()['content-type']).toBe(
-      'application/octet-stream',
-    );
-    const { metadata, payload } = readUpload(response);
-    expect(metadata.listingId).toBe(id);
-    expect(metadata.mime).toBe('image/heic');
-    expect(payload.equals(heic)).toBe(true);
-    expect(response.status()).toBe(201);
-    const uploaded = (await response.json()).id;
+    let uploaded: string;
+    try {
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          async (response) =>
+            endpoint(response, 'POST', '/api/v1/media') &&
+            (await readUpload(response)).metadata.filename === chosen[0]!.name,
+        ),
+        press(add),
+      ]);
+      expect(response.request().headers()['content-type']).toBe(
+        'application/octet-stream',
+      );
+      const { metadata, payload } = await readUpload(response);
+      expect(metadata.listingId).toBe(id);
+      expect(metadata.mime).toBe('image/heic');
+      expect(payload.equals(heic)).toBe(true);
+      expect(response.status()).toBe(201);
+      uploaded = (await response.json()).id;
+    } finally {
+      if (observed) {
+        await observed.evaluate(({ restore }) => restore());
+        await observed.dispose();
+      }
+    }
     await expect(choice).toHaveCount(0);
     await expect(bar).toBeVisible();
     await expect(bar).toContainText('Фото 21/21', { timeout: 65000 });
@@ -3897,11 +3949,14 @@ test('recovers the first address through the inventory before any draft request 
   context,
   page,
 }, info) => {
+  await page.clock.install();
   await login(page, `agent-${info.project.name}@e2e.test`, 'Кабинет риелтора');
   await openListingCreation(page);
   const form = page.locator('form.listing-wizard');
+  let blockedDraftWrites = 0;
   const abortDraft = async (route: Route) => {
     if (route.request().method() === 'PUT') {
+      blockedDraftWrites++;
       await route.abort();
     } else {
       await route.continue();
@@ -3919,6 +3974,9 @@ test('recovers the first address through the inventory before any draft request 
       await route.abort();
     },
   );
+  // Keep the 700 ms autosave from starting while the category loads. A failed
+  // step-zero PUT would be replayed before the address on reconnect.
+  await page.clock.pauseAt(Date.now() + 5000);
   await form.getByRole('button', { name: 'Сдать', exact: true }).click();
   await form
     .getByRole('button', { name: 'Сдать надолго', exact: true })
@@ -3927,11 +3985,13 @@ test('recovers the first address through the inventory before any draft request 
   const next = form.getByRole('button', { name: 'Указать адрес' });
   await expect(next).toBeEnabled();
   await context.setOffline(true);
+  await page.clock.resume();
   await next.click();
   const address = form.getByRole('textbox', { name: 'Адрес', exact: true });
   const value = `Москва, Тверская улица ${randomUUID()}`;
   await address.fill(value);
   await expect(form.getByText(/Сохранено в этом браузере/)).toBeVisible();
+  expect(blockedDraftWrites).toBe(0);
   await context.setOffline(false);
   await page.reload();
   await expect(address).toHaveValue(value);

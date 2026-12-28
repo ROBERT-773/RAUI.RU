@@ -75,11 +75,17 @@ test('staff enrolls in the browser and a separate session remains locked', async
   await page.goto('/admin/moderation');
   await page.getByLabel('Пароль аккаунта').fill(password);
   await submit(page, 'Настроить второй фактор', 'auth/staff-totp/enroll', 201);
-  const key = page.locator('main code');
+  // The staff workspace (and its main landmark) mounts only after verification.
+  const enrollment = page.getByRole('region', {
+    name: 'Подключение приложения-аутентификатора',
+    exact: true,
+  });
+  const key = enrollment.locator('form code');
   await expect(key).toBeVisible();
   const secret = await key.innerText();
   await page.getByLabel('Код из приложения').fill(authenticatorCode(secret));
   await submit(page, 'Подтвердить вход', 'auth/staff-totp/activate', 204);
+  await expect(enrollment).toHaveCount(0);
   await expect(
     page.getByRole('heading', { name: 'Проверка входа сотрудника' }),
   ).toHaveCount(0);
@@ -94,7 +100,12 @@ test('staff enrolls in the browser and a separate session remains locked', async
     const other = await second.newPage();
     await login(other);
     await other.goto('/admin/moderation');
-    await expect(other.getByLabel('Код из приложения')).toBeVisible();
+    const challenge = other.getByRole('region', {
+      name: 'Проверка входа сотрудника',
+      exact: true,
+    });
+    await expect(challenge.getByLabel('Код из приложения')).toBeVisible();
+    await expect(challenge.locator('code')).toHaveCount(0);
     await expect(other.getByLabel('Пароль аккаунта')).toHaveCount(0);
     expect((await other.request.get('/api/v1/admin/moderation')).status()).toBe(
       403,

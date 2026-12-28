@@ -5,8 +5,8 @@ test('preserves selected metro stations and the walking limit on reload and betw
   page,
   isMobile,
 }) => {
-  const activateStation = (station: Locator) =>
-    isMobile ? station.tap() : station.click();
+  const activate = (control: Locator) =>
+    isMobile ? control.tap() : control.click();
   const fixture = [
     { station: 'Сокол', minutes: 5 },
     { station: 'Тверская', minutes: 10 },
@@ -79,7 +79,17 @@ test('preserves selected metro stations and the walking limit on reload and betw
   );
   await page.goto('/search?region=moscow&deal=sale');
   await expect(page.locator('article.card')).toHaveCount(fixture.length);
-  await page.getByRole('button', { name: 'По метро' }).click();
+  if (isMobile) {
+    const filters = page.locator('details.advanced-filters');
+    const summary = filters
+      .locator(':scope > summary')
+      .filter({ hasText: 'Ещё фильтры' });
+    await summary.tap();
+    await expect(filters).toHaveJSProperty('open', true);
+  }
+  const metro = page.getByRole('button', { name: 'По метро', exact: true });
+  await expect(metro).toBeVisible();
+  await activate(metro);
   const dialog = page.getByRole('dialog', { name: 'Поиск по метро' });
   const diagram = dialog.getByRole('group', { name: 'Схема метро Москвы' });
   const selection = dialog.getByRole('group', { name: 'Выбранные станции' });
@@ -100,22 +110,22 @@ test('preserves selected metro stations and the walking limit on reload and betw
   const removeSokol = selection.getByRole('button', {
     name: 'Убрать станцию «Сокол»',
   });
-  await activateStation(mapStation);
+  await activate(mapStation);
   await expect(removeSokol).toBeVisible();
   await expect(removeSokol).toHaveCSS(
     'border-inline-start-color',
     'rgb(79, 176, 79)',
   );
-  await activateStation(mapStation);
+  await activate(mapStation);
   await expect(mapStation).toHaveAttribute('aria-pressed', 'false');
   await expect(removeSokol).toHaveCount(0);
-  await activateStation(mapStation);
+  await activate(mapStation);
   await expect(mapStation).toHaveAttribute('aria-pressed', 'true');
   const tverskaya = diagram.getByRole('button', {
     name: 'Тверская, Замоскворецкая',
     exact: true,
   });
-  await activateStation(tverskaya);
+  await activate(tverskaya);
   await expect(tverskaya).toHaveAttribute('aria-pressed', 'true');
   await expect(
     selection.getByRole('button', { name: 'Убрать станцию «Тверская»' }),
