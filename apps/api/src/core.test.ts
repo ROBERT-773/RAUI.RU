@@ -715,6 +715,8 @@ test('owner quota OpenAPI distinguishes owner capacity from nonowner null fields
     info: { title: 'fixture', version: '1' },
     paths: {
       '/v1/account/publication-quota': { get: { responses: {} } },
+      '/v1/properties': { post: { responses: {} } },
+      '/v1/listings': { post: { responses: {} } },
       '/v1/admin/moderation/{id}/decision': { post: { responses: {} } },
     },
   };
@@ -733,16 +735,74 @@ test('owner quota OpenAPI distinguishes owner capacity from nonowner null fields
       'limit',
       'publishedObjects',
       'remaining',
+      'monthlyRemaining',
     ]);
   }
   assert.deepEqual(read.security, [{ bearer: [] }, { cookie: [] }]);
-  const decision = document.paths['/v1/admin/moderation/{id}/decision']!.post!;
-  const conflict = decision.responses!['409'];
-  assert.ok(conflict && 'content' in conflict);
-  assert.match(
-    JSON.stringify(conflict.content),
-    /OWNER_PUBLICATION_QUOTA_EXCEEDED/,
-  );
+  for (const path of [
+    '/v1/admin/moderation/{id}/decision',
+    '/v1/properties',
+    '/v1/listings',
+  ]) {
+    const conflict = document.paths[path]!.post!.responses!['409'];
+    assert.ok(conflict && 'content' in conflict);
+    for (const code of [
+      'OWNER_PUBLICATION_QUOTA_EXCEEDED',
+      'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
+    ]) {
+      assert.ok(JSON.stringify(conflict.content).includes(code));
+    }
+  }
+});
+test('OpenAPI exposes public regional filters and paginated profile with avatar', () => {
+  const document: OpenAPIObject = {
+    openapi: '3.0.0',
+    info: { title: 'fixture', version: '1' },
+    paths: {
+      '/v1/search/professionals/{id}': { get: { responses: {} } },
+      '/v1/regions': { get: { responses: {} } },
+      '/v1/regions/{code}/filters': { get: { responses: {} } },
+    },
+  };
+  enrichOpenApi(document);
+  for (const path of Object.values(document.paths))
+    assert.deepEqual(path!.get!.security, []);
+  const profile = document.paths['/v1/search/professionals/{id}']!.get!;
+  for (const key of [
+    'avatarUrl',
+    'listingCountsByRegion',
+    'listingPageCount',
+    'regionCode',
+    'page',
+  ])
+    assert.ok(JSON.stringify(profile).includes(key));
+});
+
+test('Own profile responses separate the publication preference from guest visibility', () => {
+  for (const path of [
+    '/v1/search/professional-profile',
+    '/v1/search/professional-profile/agency/{id}',
+  ]) {
+    const document: OpenAPIObject = {
+      openapi: '3.0.0',
+      info: { title: 'fixture', version: '1' },
+      paths: { [path]: { get: { responses: {} }, patch: { responses: {} } } },
+    };
+    enrichOpenApi(document);
+    for (const method of ['get', 'patch'] as const) {
+      const operation = document.paths[path]![method]!;
+      assert.deepEqual(operation.security, [{ bearer: [] }, { cookie: [] }]);
+      const body = operation.responses!['200'];
+      assert.ok(body && 'content' in body);
+      const schema = body.content!['application/json']!.schema!;
+      assert.ok('properties' in schema);
+      const profile = method === 'get' ? schema.properties!.profile! : schema;
+      assert.ok('required' in profile);
+      assert.ok(profile.required?.includes('visible'));
+      assert.ok(profile.required?.includes('published'));
+      if (method === 'get') assert.equal(profile.nullable, true);
+    }
+  }
 });
 
 test('organization membership OpenAPI documents irreversible partner revocation', () => {

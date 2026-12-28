@@ -13,6 +13,18 @@ export class ApiError extends Error {
     this.name = 'ApiError';
   }
 }
+export const quotaMessages = {
+  monthly:
+    'Месячный лимит исчерпан. Новая публикация недоступна до начала следующего месяца по московскому времени.',
+  active:
+    'Разрешено одно активное объявление. Приостановите действующее объявление перед новой публикацией.',
+};
+export class PublicationQuotaError extends ApiError {
+  constructor(monthly: boolean) {
+    super(monthly ? quotaMessages.monthly : quotaMessages.active, 409);
+    this.name = 'PublicationQuotaError';
+  }
+}
 const publicMutations = new Set([
   'v1/auth/register',
   'v1/auth/login',
@@ -128,13 +140,21 @@ export async function api<T>(
         response.status === 409 &&
         (failure.code === 'OWNER_PUBLICATION_QUOTA_EXCEEDED' ||
           failure.code === 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED')
-      )
+      ) {
+        const monthly =
+          failure.code === 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED';
+        if (
+          method.toUpperCase() === 'POST' &&
+          (path === 'v1/properties' || path === 'v1/listings')
+        )
+          throw new PublicationQuotaError(monthly);
         throw new ApiError(
-          failure.code === 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED'
+          monthly
             ? 'Достигнут лимит: три публикации в календарный месяц.'
             : 'Разрешено одно активное объявление. Приостановите действующее объявление; сотрудник сможет повторить проверку текущей заявки.',
           response.status,
         );
+      }
     }
     throw new ApiError(
       response.status === 401

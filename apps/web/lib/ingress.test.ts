@@ -1,8 +1,9 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { POST } from '../app/api/[...path]/route';
+import { HEAD, POST } from '../app/api/[...path]/route';
 import { verifyIdentity } from '@raui/config/ingress';
-import { detail } from './server';
+import { detail, publicProfessional } from './server';
+import { GET as avatar } from '../app/professionals/[id]/avatar/route';
 import { GET as sitemap } from '../app/sitemap.xml/route';
 import { sitemapPage, sitemapIndex } from './sitemap';
 vi.mock('server-only', () => ({}));
@@ -166,6 +167,34 @@ test('Regional catalogue is reachable through the public web proxy', async () =>
   });
 });
 
+test.each([
+  ['v1/regions', 200],
+  ['v1/search/region-counts', 200],
+  ['v1/search/recent', 200],
+  ['v1/account/publication-quota', 401],
+  ['v1/account/preferences', 401],
+] as const)(
+  'HEAD /%s preserves the upstream method and status',
+  async (route, status) => {
+    vi.stubEnv('DEPLOYMENT_ENV', 'development');
+    vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+    const fetcher = vi.fn(async () => new Response(null, { status }));
+    vi.stubGlobal('fetch', fetcher);
+    const response = await HEAD(
+      new NextRequest('https://staging.raui.ru/api/' + route, {
+        method: 'HEAD',
+      }),
+      { params: Promise.resolve({ path: route.split('/') }) },
+    );
+    expect(fetcher).toHaveBeenCalledWith(
+      'http://127.0.0.1:3001/' + route,
+      expect.objectContaining({ method: 'HEAD' }),
+    );
+    expect(response.status).toBe(status);
+    expect(response.body).toBeNull();
+  },
+);
+
 test('CSRF recovery proxy rejects cross-origin browser reads before contacting API', async () => {
   vi.stubEnv('WEB_ORIGIN', 'https://staging.raui.ru');
   const { GET } = await import('../app/api/[...path]/route');
@@ -244,7 +273,8 @@ test('owner and moderation proxy exposes only selected methods and preserves ide
     });
   });
   vi.stubGlobal('fetch', fetcher);
-  const { GET, PATCH, POST } = await import('../app/api/[...path]/route');
+  const { GET, PATCH, POST, DELETE } =
+    await import('../app/api/[...path]/route');
   const id = '11111111-1111-4111-8111-111111111111';
   for (const path of [
     ['v1', 'properties'],
@@ -328,6 +358,113 @@ test('owner and moderation proxy exposes only selected methods and preserves ide
       )
     ).status,
   ).toBe(404);
+
+  const profile = 'v1/search/professional-profile';
+  const quota = 'v1/account/publication-quota';
+  const agency = profile + '/agency/' + id;
+  const handlers = { GET, HEAD, POST, PATCH, DELETE };
+  const cases: [string, string[]][] = [
+    ['v1/regions', ['GET']],
+    [quota, ['GET']],
+    [profile, ['GET', 'PATCH']],
+    [agency, ['GET', 'PATCH']],
+    ['v1/properties', ['POST']],
+    ['v1/properties/' + id, ['GET', 'PATCH']],
+    ['v1/organizations', ['GET', 'POST']],
+    ['v1/organizations/' + id + '/members', ['GET', 'PATCH']],
+    ['v1/admin/users', ['GET']],
+    ['v1/admin/users/' + id + '/permissions', ['GET', 'PATCH']],
+    ['v1/admin/moderation', ['GET']],
+    ['v1/admin/moderation/' + id + '/materials', ['GET']],
+    ['v1/admin/moderation/' + id + '/media/' + id + '/small', ['GET']],
+    ['v1/admin/moderation/' + id + '/decision', ['POST']],
+    ['v1/admin/registration-approvals', ['GET']],
+    ['v1/admin/registration-approvals/' + id, ['GET']],
+    ['v1/admin/registration-approvals/' + id + '/decision', ['POST']],
+    ['v1/admin/audit', []],
+    ['v1/auth/verification/phone/capabilities', ['GET']],
+    ['v1/auth/verification/phone/otp', ['POST']],
+    ['v1/search', ['POST']],
+    ['v1/search/map', ['POST']],
+    ['v1/search/selection', ['POST']],
+    ['v1/search/sitemap', ['GET']],
+    ['v1/search/sitemap/partitions', ['GET']],
+    ['v1/auth/staff-totp/status', ['GET']],
+    ['v1/auth/staff-totp/enroll', ['POST']],
+    ['v1/auth/staff-totp/activate', ['POST']],
+    ['v1/auth/staff-totp/confirm', ['POST']],
+    ['v1/auth/staff-totp/confirm/extra', []],
+    ['v1/auth/staff-totp/unknown', []],
+    ['v1/regions/moscow_oblast/filters', ['GET']],
+    ['v1/search/professionals', ['GET']],
+    ['v1/search/professionals/' + id, ['GET']],
+    ['v1/search/region-counts', ['GET']],
+    ['v1/search/recent', ['GET']],
+    ['v1/search/locations', ['GET']],
+    ['v1/account/preferences', ['GET', 'PATCH']],
+    ['v1/account/collections/favorite', ['GET', 'POST']],
+    ['v1/account/collections/compare', ['GET', 'POST']],
+    ['v1/account/collections/compare/' + id, ['DELETE']],
+    ['v1/account/collections/recent', ['GET', 'POST']],
+    ['v1/account/notifications', ['GET']],
+    ['v1/account/notifications/9007199254740993/read', ['POST']],
+    ['v1/account/threads', ['GET']],
+    ['v1/account/threads/' + id + '/messages', ['GET', 'POST']],
+    ['v1/account/inquiries/' + id, ['POST']],
+    ['v1/account/listing-subscriptions', ['GET']],
+    ['v1/account/listing-subscriptions/' + id, ['POST']],
+    ['v1/account/listing-subscriptions/' + id + '/disable', ['POST']],
+    ['v1/account/saved-searches', ['GET', 'POST']],
+    ['v1/account/saved-searches/' + id, ['PATCH', 'DELETE']],
+    ['v1/account/collections/other', []],
+    ['v1/account/listing-subscriptions/' + id + '/other', []],
+    ['v1/account/notifications/' + id + '/read', []],
+    ['v1/search/professionals/invalid', []],
+    ['v1/search/professionals/' + id + '/extra', []],
+    ['v1/search/locations/extra', []],
+    ['v1/regions/extra', []],
+    ['v1/regions/moscow/filters/extra', []],
+    [quota + '/extra', []],
+    [profile + '/agency', []],
+    [profile + '/agency/invalid', []],
+    [profile + '/other/' + id, []],
+    [agency + '/extra', []],
+    ['v1/properties/' + id + '/extra', []],
+  ];
+  for (const [route, methods] of cases) {
+    for (const [method, handler] of Object.entries(handlers)) {
+      fetcher.mockClear();
+      const response = await handler(
+        new NextRequest('https://staging.raui.ru/api/' + route, {
+          method,
+          headers: {
+            origin: 'https://staging.raui.ru',
+            cookie: 'session=fixture',
+            'x-csrf-token': 'fixture-csrf',
+            'idempotency-key': 'stable-key',
+          },
+          ...(['GET', 'HEAD'].includes(method) ? {} : { body: '{}' }),
+        }),
+        { params: Promise.resolve({ path: route.split('/') }) },
+      );
+      if (!methods.includes(method === 'HEAD' ? 'GET' : method)) {
+        expect(response.status, method + ' ' + route).toBe(404);
+        expect(fetcher).not.toHaveBeenCalled();
+        continue;
+      }
+      expect(response.status, method + ' ' + route).toBe(200);
+      expect(response.headers.get('cache-control')).toContain('no-store');
+      expect(fetcher).toHaveBeenCalledOnce();
+      const [url, init] = fetcher.mock.calls[0]!;
+      expect(url).toBe('http://127.0.0.1:3001/' + route);
+      expect((init as RequestInit).method).toBe(method);
+      if (method === 'HEAD') expect(init).not.toHaveProperty('body');
+      const headers = new Headers((init as RequestInit).headers);
+      expect(headers.get('cookie')).toBe('session=fixture');
+      expect(headers.get('x-csrf-token')).toBe('fixture-csrf');
+      expect(headers.get('idempotency-key')).toBe('stable-key');
+    }
+  }
 });
 
 test('registration approval proxy admits only queue, detail and idempotent decision', async () => {
@@ -453,4 +590,43 @@ test('phone OTP proxy accepts only exact methods and forwards idempotency withou
       'idempotency-key',
     ),
   ).toBe('phone-otp-request-key');
+});
+
+test('profile SSR and avatar use the same visibility check and preserve pagination', async () => {
+  vi.stubEnv('DEPLOYMENT_ENV', 'development');
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3001');
+  const id = '11111111-1111-4111-8111-111111111111';
+  const base = 'http://127.0.0.1:3001/v1/search/professionals/' + id;
+  const record = {
+    id,
+    kind: 'agency',
+    name: 'Город <script>',
+    avatarUrl: '/professionals/' + id + '/avatar',
+    listingCount: 3,
+    listingPageCount: 2,
+    listings: [],
+  };
+  let published = true;
+  const fetcher = vi.fn(async () =>
+    published ? Response.json(record) : new Response(null, { status: 404 }),
+  );
+  vi.stubGlobal('fetch', fetcher);
+  expect(await publicProfessional('a'.repeat(36))).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(await publicProfessional(id, 'moscow', 2)).toEqual(record);
+  expect(fetcher).toHaveBeenCalledWith(
+    base + '?page=2&regionCode=moscow',
+    expect.objectContaining({ cache: 'no-store' }),
+  );
+  const request = new Request('https://example.test' + record.avatarUrl);
+  const context = { params: Promise.resolve({ id }) };
+  const response = await avatar(request, context);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Content-Type')).toContain('image/svg+xml');
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+  expect(response.headers.get('Content-Security-Policy')).toContain('sandbox');
+  expect(await response.text()).not.toContain('<script>');
+  published = false;
+  expect(await publicProfessional(id)).toBeNull();
+  expect((await avatar(request, context)).status).toBe(404);
 });

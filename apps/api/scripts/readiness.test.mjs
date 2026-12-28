@@ -1,4 +1,7 @@
-import { migrationNames } from '../../../scripts/runtime-image-verification.mjs';
+import {
+  migrationNames,
+  packagedMigrations,
+} from '../../../scripts/runtime-image-verification.mjs';
 import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -91,7 +94,7 @@ test('Release manifest rejects mutable identity, unsafe paths and missing verifi
     files: [
       'apps/api/dist/main.js',
       'apps/web/.next/BUILD_ID',
-      ...migrationNames.map((name) => 'apps/api/migrations/' + name),
+      ...packagedMigrations.map((name) => 'apps/api/migrations/' + name),
       'pnpm-lock.yaml',
       'package.json',
       'infra/observability/alerts.yml',

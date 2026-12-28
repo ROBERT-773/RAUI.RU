@@ -1,5 +1,12 @@
 import { z } from 'zod';
 import { regionCodeSchema } from '../geo/regions';
+export const professionalInput = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    regionCodes: z.array(regionCodeSchema).max(20),
+    published: z.boolean(),
+  })
+  .strict();
 const range = z
   .object({
     min: z.number().finite().optional(),
@@ -10,7 +17,7 @@ const range = z
     (v) => v.min === undefined || v.max === undefined || v.min <= v.max,
     'Invalid range',
   );
-export const attributeFilters = [
+const generalFilters = [
   'rooms',
   'area',
   'floor',
@@ -56,6 +63,19 @@ export const attributeFilters = [
   'commercial_building_class',
   'commercial_finish',
 ] as const;
+const filterValue = z.union([range, z.string().max(150), z.boolean()]);
+const generalShape = Object.fromEntries(
+  generalFilters.map((code) => [code, filterValue]),
+) as Record<(typeof generalFilters)[number], typeof filterValue>;
+const attributes = z
+  .strictObject({
+    ...generalShape,
+    land_area: range,
+    land_status: z.string().min(1).max(150),
+    automatic_gates: z.boolean(),
+  })
+  .partial();
+export const attributeFilters = attributes.keyof().options;
 export const searchSchema = z
   .object({
     q: z.string().trim().max(200).default(''),
@@ -73,12 +93,7 @@ export const searchSchema = z
       .enum(['direct', 'agency', 'developer', 'feed', 'api'])
       .optional(),
     publishedAfter: z.iso.datetime().optional(),
-    attributes: z
-      .partialRecord(
-        z.enum(attributeFilters),
-        z.union([range, z.string().max(150), z.boolean()]),
-      )
-      .default({}),
+    attributes: attributes.default({}),
     sort: z
       .enum(['newest', 'price_asc', 'price_desc', 'area_desc'])
       .default('newest'),

@@ -366,24 +366,54 @@ test(
 
 test('migration manifest rejects truncation, duplicates and changed SQL with the full directory present', async () => {
   const { createHash } = await import('node:crypto');
-  const { readFileSync, readdirSync } = await import('node:fs');
-  const { verifyMigrationPackage } =
-    await import('./runtime-image-verification.mjs');
+  const { readFileSync } = await import('node:fs');
+  const {
+    verifyMigrationPackage,
+    packagedMigrations,
+    verifyMigrationLedger,
+    archivedApproval,
+  } = await import('./runtime-image-verification.mjs');
   const root = mkdtempSync(join(tmpdir(), 'raui-runtime-manifest-'));
   const directory = join(root, 'apps/api/migrations');
   mkdirSync(directory, { recursive: true });
   try {
-    const rows = readdirSync('apps/api/migrations')
-      .filter((name) => name.endsWith('.sql'))
-      .sort()
-      .map((name) => {
-        const content = readFileSync(join('apps/api/migrations', name));
-        writeFileSync(join(directory, name), content);
-        return `${createHash('sha256').update(content).digest('hex')}  apps/api/migrations/${name}`;
+    mkdirSync(join(directory, 'legacy'));
+    const ledger = [];
+    const rows = packagedMigrations.map((name) => {
+      const content = readFileSync(join('apps/api/migrations', name));
+      writeFileSync(join(directory, name), content);
+      ledger.push({
+        name,
+        checksum: createHash('sha256').update(content).digest('hex'),
       });
+      return `${createHash('sha256').update(content).digest('hex')}  apps/api/migrations/${name}`;
+    });
     const manifest = join(root, 'migration-sha256.txt');
     writeFileSync(manifest, rows.join('\n') + '\n');
     await verifyMigrationPackage(root);
+    assert.equal(
+      await verifyMigrationLedger(ledger.slice(0, -1), directory),
+      34,
+    );
+    assert.equal(await verifyMigrationLedger(ledger, directory), 34);
+    await assert.rejects(
+      verifyMigrationLedger(ledger.slice(1), directory),
+      /Unexpected migration ledger/,
+    );
+    await assert.rejects(
+      verifyMigrationLedger([...ledger, ledger.at(-1)], directory),
+      /Unexpected migration ledger/,
+    );
+    const wrong = { name: archivedApproval, checksum: 'a'.repeat(64) };
+    await assert.rejects(
+      verifyMigrationLedger([...ledger.slice(0, -1), wrong], directory),
+      /Unknown archived/,
+    );
+    writeFileSync(
+      manifest,
+      rows.join('\n').replace(ledger.at(-1).checksum, wrong.checksum) + '\n',
+    );
+    await assert.rejects(verifyMigrationPackage(root), /Unknown archived/);
     writeFileSync(manifest, rows.slice(0, -1).join('\n') + '\n');
     await assert.rejects(verifyMigrationPackage(root), /Complete nonduplicate/);
     writeFileSync(manifest, [...rows, rows[0]].join('\n') + '\n');

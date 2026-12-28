@@ -155,9 +155,11 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       limit: number;
       publishedObjects: number;
       remaining: number;
+      monthlyRemaining: number;
     };
     expect(baseline.applies).toBe(true);
     expect(baseline.limit).toBe(1);
+    expect(baseline.monthlyRemaining).toBe(3);
     expect(baseline.publishedObjects).toBeLessThan(baseline.limit);
     const quotaPanel = page.getByRole('region', {
       name: 'Лимит публикации объектов',
@@ -287,11 +289,16 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       ...baseline,
       publishedObjects: baseline.publishedObjects + 1,
       remaining: baseline.remaining - 1,
+      monthlyRemaining: baseline.monthlyRemaining - 1,
     });
     await page.reload();
     await expect(quotaPanel).toContainText(
-      `Активных объявлений: ${baseline.publishedObjects + 1} из 1. Свободных мест: ${baseline.remaining - 1}.`,
+      `Активных объявлений: ${baseline.publishedObjects + 1} из 1.`,
     );
+    await expect(quotaPanel).toContainText(
+      'Приостановите действующее объявление',
+    );
+    await expect(quotaPanel).not.toContainText('Свободных мест');
     await page.getByRole('button', { name: title, exact: true }).click();
     await expect(
       draft.getByText('Статус: Опубликовано', { exact: true }),
@@ -313,7 +320,11 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       '/api/v1/account/publication-quota',
     );
     expect(releasedQuota.status()).toBe(200);
-    expect(await releasedQuota.json()).toEqual(baseline);
+    const afterPause = {
+      ...baseline,
+      monthlyRemaining: baseline.monthlyRemaining - 1,
+    };
+    expect(await releasedQuota.json()).toEqual(afterPause);
     await quotaPanel
       .getByRole('button', { name: 'Обновить лимит публикации', exact: true })
       .click();
@@ -364,7 +375,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       '/api/v1/account/publication-quota',
     );
     expect(finalQuota.status()).toBe(200);
-    expect(await finalQuota.json()).toEqual(baseline);
+    expect(await finalQuota.json()).toEqual(afterPause);
     await expect(quotaPanel).toContainText(
       `Активных объявлений: ${baseline.publishedObjects} из 1. Свободных мест: ${baseline.remaining}.`,
     );

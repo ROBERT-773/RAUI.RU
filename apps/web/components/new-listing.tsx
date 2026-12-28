@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { api, ApiError } from '../lib/client';
+import { api, ApiError, PublicationQuotaError } from '../lib/client';
 import {
   commercialLand,
   listingAreaError,
@@ -50,6 +50,8 @@ const defaultRegions = [
 export default function NewListing({
   onCreated,
   onBusyChange,
+  onQuotaExceeded,
+  quotaMessage,
   sellerRole,
   initialAgencyId = '',
   regions = defaultRegions,
@@ -58,6 +60,8 @@ export default function NewListing({
   onCreated: (id: string) => void;
   disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
+  onQuotaExceeded?: () => void;
+  quotaMessage?: string | null;
   sellerRole?: string;
   initialAgencyId?: string;
   regions?: { code: string; name: string }[];
@@ -166,7 +170,10 @@ export default function NewListing({
   useEffect(() => {
     allowed.current = !disabled;
   }, [disabled]);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<string | PublicationQuotaError>('');
+  // While refreshing the quota, keep the server's explanation next to the form.
+  const message =
+    typeof error === 'string' ? error : (quotaMessage ?? error.message);
   const attempt = useRef<Attempt | undefined>(undefined);
   const saving = useRef(false);
   const definitionRequest = useRef(0);
@@ -416,6 +423,15 @@ export default function NewListing({
       }
     } catch (error) {
       if (!mounted.current) return;
+      if (error instanceof PublicationQuotaError) {
+        if (!attempt.current?.propertyId) {
+          attempt.current = undefined;
+          setLocked(false);
+        }
+        setError(error);
+        onQuotaExceeded?.();
+        return;
+      }
       if (error instanceof ApiError && error.status === 401) {
         setSessionExpired(true);
         setError(
@@ -829,7 +845,7 @@ export default function NewListing({
         </label>
         <ListingTermsFields deal={deal} terms={terms} onChange={setTerms} />
       </fieldset>
-      {error && <p role="alert">{error}</p>}
+      {message && <p role="alert">{message}</p>}
       {sessionExpired && (
         <Link href="/account?action=publish">Войти снова</Link>
       )}

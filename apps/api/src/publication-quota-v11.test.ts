@@ -8,12 +8,18 @@ import {
 } from './modules/listings/publication-quota';
 import { Database, Sql } from './modules/database/database';
 const owner = { id: 'fixture', role: 'owner' } as PublicationSeller;
+const approvedOwner = {
+  role: 'owner',
+  active: true,
+  registration_approval_state: 'approved',
+};
 const sql = {} as Sql;
 const decisionAt = new Date('2026-10-31T21:00:00Z');
 function quotas(active: number, monthly: number, same = false) {
   return new PublicationQuotas({
     rows: async () => [
       {
+        ...approvedOwner,
         published_objects: String(active),
         monthly_publications: String(monthly),
         already_published: same,
@@ -58,6 +64,7 @@ test('quota binds one decision timestamp for both Moscow month boundaries', asyn
       bindings = values;
       return [
         {
+          ...approvedOwner,
           published_objects: '0',
           monthly_publications: '2',
           already_published: false,
@@ -68,7 +75,12 @@ test('quota binds one decision timestamp for both Moscow month boundaries', asyn
   await quota.assertCapacity(sql, owner, 'new-listing', decisionAt);
   assert.equal(bindings[2], decisionAt);
   assert.equal(query.includes('clock_timestamp()'), false);
-  assert.equal((query.match(/\$3::timestamptz/g) ?? []).length, 2);
+  assert.equal((query.match(/\$3::timestamptz/g) ?? []).length, 1);
+  assert.match(
+    query,
+    /created_at >= \(start_local AT TIME ZONE 'Europe\/Moscow'\)/,
+  );
+  assert.match(query, /created_at < \(\(start_local \+ interval '1 month'\)/);
 });
 
 test('publication history records the exact quota decision timestamp', async () => {

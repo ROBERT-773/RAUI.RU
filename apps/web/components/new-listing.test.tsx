@@ -6,9 +6,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import NewListing from './new-listing';
-import { api, ApiError } from '../lib/client';
+import OwnerListings from './owner-listings';
+import { api, ApiError, PublicationQuotaError } from '../lib/client';
 vi.mock('../lib/client', async (original) => ({
   ...(await original<typeof import('../lib/client')>()),
   api: vi.fn(),
@@ -211,6 +213,139 @@ async function fill(
   ] as const)
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
+const owner = {
+  role: 'owner',
+  email_verified_at: 'verified',
+  phone_verified_at: 'verified',
+};
+const quotaPath = 'v1/account/publication-quota';
+const monthlyBlock =
+  /недоступна до начала следующего месяца по московскому времени/;
+const activeBlock =
+  /Приостановите действующее объявление перед новой публикацией/;
+const quotaPanel = () =>
+  within(screen.getByRole('region', { name: 'Лимит публикации объектов' }));
+
+for (const monthlyRemaining of [2, 0]) {
+  test(`pausing an active listing with ${monthlyRemaining} publications left this month`, async () => {
+    const listing = {
+      id: 'offer',
+      title: 'Квартира',
+      version: 1,
+      status: 'published',
+      deal_type: 'sale',
+      description: '',
+      price: '5000000',
+    };
+    let quota = {
+      applies: true,
+      limit: 1,
+      publishedObjects: 1,
+      remaining: 0,
+      monthlyRemaining,
+    };
+    vi.mocked(api).mockImplementation(async (path, method, body) => {
+      if (path === 'v1/auth/me') return owner;
+      if (path === quotaPath) return quota;
+      if (path === 'v1/listings?limit=20') return [listing];
+      if (path === 'v1/listings/offer') return listing;
+      if (path === 'v1/listings/offer/transitions' && method === 'POST') {
+        expect(body).toEqual({ version: 1, status: 'paused' });
+        quota = {
+          ...quota,
+          publishedObjects: 0,
+          remaining: monthlyRemaining ? 1 : 0,
+        };
+        return { ...listing, status: 'paused', version: 2 };
+      }
+      return [];
+    });
+    render(<OwnerListings />);
+    await screen.findByText('Активных объявлений: 1 из 1.');
+    const panel = quotaPanel();
+    expect(panel.queryByText(/Свободных мест/)).toBeNull();
+    expect(
+      panel.getByText(monthlyRemaining ? activeBlock : monthlyBlock),
+    ).toBeTruthy();
+    if (!monthlyRemaining)
+      expect(panel.getByText(/также потребуется приостановить/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: listing.title }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Приостановить' }),
+    );
+    await screen.findByText('Размещение приостановлено.');
+    expect(panel.getByText(/Активных объявлений: 0 из 1/)).toBeTruthy();
+    expect(panel.queryByText(activeBlock)).toBeNull();
+    expect(panel.queryByText(/также потребуется приостановить/)).toBeNull();
+    if (monthlyRemaining) {
+      expect(panel.getByText(/Свободных мест: 1/)).toBeTruthy();
+      expect(panel.queryByText(monthlyBlock)).toBeNull();
+    } else {
+      expect(panel.queryByText(/Свободных мест/)).toBeNull();
+      expect(panel.getByText(monthlyBlock)).toBeTruthy();
+    }
+  });
+}
+
+test('refreshes a stale quota on a 409 and clears the form warning when the month changes', async () => {
+  setup();
+  const create = vi.mocked(api).getMockImplementation()!;
+  let quota = {
+    applies: true,
+    limit: 1,
+    publishedObjects: 0,
+    remaining: 1,
+    monthlyRemaining: 1,
+  };
+  vi.mocked(api).mockImplementation(async (path, method, ...args) => {
+    if (path === 'v1/auth/me') return owner;
+    if (path === quotaPath) return quota;
+    if (path === 'v1/listings?limit=20') return [];
+    if (path === 'v1/properties' && method === 'POST') {
+      quota = { ...quota, remaining: 0, monthlyRemaining: 0 };
+      throw new PublicationQuotaError(true);
+    }
+    return create(path, method, ...args);
+  });
+  render(<OwnerListings />);
+  await screen.findByText(/Свободных мест: 1/);
+  await fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
+  const panel = quotaPanel();
+  await panel.findByText(monthlyBlock);
+  expect(panel.queryByText(/Свободных мест/)).toBeNull();
+  expect(screen.getByRole('alert').textContent).toMatch(monthlyBlock);
+  quota = { ...quota, remaining: 1, monthlyRemaining: 3 };
+  fireEvent.click(
+    panel.getByRole('button', { name: 'Обновить лимит публикации' }),
+  );
+  await panel.findByText(/Свободных мест: 1/);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText(monthlyBlock)).toBeNull();
+  expect((screen.getByLabelText('Заголовок') as HTMLInputElement).value).toBe(
+    'Квартира рядом с парком',
+  );
+});
+
+test('retry after a listing quota conflict reuses the property and original listing key', async () => {
+  setup(new PublicationQuotaError(false));
+  const onQuotaExceeded = vi.fn();
+  const created = vi.fn();
+  render(<NewListing onCreated={created} onQuotaExceeded={onQuotaExceeded} />);
+  await fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(activeBlock);
+  expect(onQuotaExceeded).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить сохранение' }));
+  await waitFor(() => expect(created).toHaveBeenCalledWith('listing-1'));
+  const calls = vi.mocked(api).mock.calls;
+  expect(calls.filter(([path]) => path === 'v1/properties')).toHaveLength(1);
+  const listings = calls.filter(([path]) => path === 'v1/listings');
+  expect(listings).toHaveLength(2);
+  expect(listings[1]).toEqual(listings[0]);
+});
+
 test('an expired session during creation keeps the typed fields and offers sign-in', async () => {
   setup();
   const respond = vi.mocked(api).getMockImplementation()!;
@@ -362,7 +497,18 @@ test('an agency account defaults to its only active organization', async () => {
   expect(
     screen.queryByRole('option', { name: 'Архивное агентство' }),
   ).toBeNull();
+  const steps = screen.getByRole('list', { name: 'Шаги создания объявления' });
+  expect(steps.tagName).toBe('OL');
+  expect(Array.from(steps.children, (step) => step.textContent)).toEqual([
+    '1. Сделка',
+    '2. Расположение',
+    '3. Характеристики',
+    '4. Цена и условия',
+  ]);
   await fill();
+  expect(steps.querySelector('[aria-current="step"]')?.textContent).toBe(
+    '4. Цена и условия',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
   await waitFor(() => expect(created).toHaveBeenCalledWith('listing-1'));
   expect(api).toHaveBeenCalledWith(

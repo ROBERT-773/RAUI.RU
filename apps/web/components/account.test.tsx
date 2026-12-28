@@ -7,6 +7,7 @@ import {
   screen,
 } from '@testing-library/react';
 import Account from './account';
+import AgentPublicProfile from './agent-public-profile';
 const profileCallbacks = vi.hoisted(() => ({
   expire: undefined as (() => void) | undefined,
 }));
@@ -82,13 +83,18 @@ for (const delayed of [false, true]) {
       'fetch',
       vi.fn(async (url: string) => {
         let value: unknown = { items: [], cursor: null };
-        if (url.endsWith('/auth/me')) value = { display_name: 'Identity A' };
+        if (url.endsWith('/auth/me'))
+          value = {
+            id: 'internal-a',
+            public_id: '814',
+            display_name: 'Identity A',
+          };
         else if (url.endsWith('/auth/logout')) identity = '';
         else if (url.endsWith('/auth/login')) {
           identity = 'B';
           value = {
             csrfToken: 'synthetic-csrf-B',
-            user: { display_name: 'Identity B' },
+            user: { id: 'internal-b', display_name: 'Identity B' },
           };
         } else if (url.endsWith('/account/threads') && identity === 'A') {
           value = {
@@ -116,6 +122,7 @@ for (const delayed of [false, true]) {
     );
     render(<Account />);
     await screen.findByText('Identity A');
+    expect(screen.getByText('ID: 814')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Сообщения' }));
     fireEvent.click(
       await screen.findByRole('button', {
@@ -135,6 +142,8 @@ for (const delayed of [false, true]) {
     fireEvent.click(screen.getByRole('button', { name: 'Показать пароль' }));
     fireEvent.click(screen.getByRole('button', { name: 'Войти' }));
     await screen.findByText('Identity B');
+    expect(screen.queryByText(/^ID:/)).toBeNull();
+    expect(screen.queryByText(/internal-b/)).toBeNull();
     if (delayed)
       await act(async () => {
         release!();
@@ -584,6 +593,45 @@ test.each([
     ).toBe(canCreateAgency);
   },
 );
+
+test('an agent keeps one public profile form across rerenders and tab changes', async () => {
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (url.endsWith('/auth/me'))
+        return {
+          id: 'agent-id',
+          public_id: '17',
+          role: 'agent',
+          display_name: 'Seller',
+        };
+      if (
+        url.endsWith('/organizations') ||
+        url.endsWith('/listing-subscriptions')
+      )
+        return [];
+      if (url.endsWith('/professional-profile')) return { profile: null };
+      return { items: [], cursor: null };
+    },
+  }));
+  const { rerender } = render(<Account />);
+  const title = 'Публичный профиль агента';
+  fireEvent.click(await screen.findByText(title));
+  const name = await screen.findByLabelText('Публичное имя');
+  fireEvent.change(name, { target: { value: 'Риелтор Рассвет' } });
+
+  rerender(<Account />);
+  expect(screen.getAllByText(title)).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Подписки' }));
+  await screen.findByText(/Подписок пока нет/);
+  expect(screen.getAllByText(title)).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Избранное' }));
+  await screen.findByText('Здесь пока нет объявлений.');
+  expect(screen.getAllByText(title)).toHaveLength(1);
+  expect(screen.getByLabelText('Публичное имя')).toBe(name);
+  expect(screen.getByDisplayValue('Риелтор Рассвет')).toBe(name);
+});
 
 test('the listing link follows the selected agency in the cabinet', async () => {
   stubFetch('fetch', async (url) => ({
@@ -1258,3 +1306,56 @@ for (const delayed of ['notifications', 'preferences'])
     expect(screen.queryByText(/Цена снизилась до/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
   });
+
+test.each([false, true])(
+  'agency editor keeps the published preference and links only when visible (initially %s)',
+  async (visible) => {
+    const profile = {
+      id: 'profile-id',
+      name: 'Город',
+      regionCodes: ['moscow'],
+      published: true,
+      visible,
+    };
+    const path = '/api/v1/search/professional-profile/agency/agency-id';
+    let patch: unknown;
+    stubFetch('fetch', async (url, init) => {
+      if (url === '/api/v1/regions')
+        return Response.json({ items: [{ code: 'moscow', name: 'Москва' }] });
+      if (url !== path) throw new Error('Unexpected URL');
+      if (init?.method === 'PATCH') {
+        patch = JSON.parse(String(init.body));
+        return Response.json({ ...profile, visible: !visible });
+      }
+      return Response.json({ profile });
+    });
+    render(<AgentPublicProfile agencyId="agency-id" />);
+    fireEvent.click(screen.getByText('Публичный профиль агентства'));
+    const toggle = (await screen.findByLabelText(
+      'Показывать в каталоге',
+    )) as HTMLInputElement;
+    function checkVisibility(shown: boolean) {
+      const link = screen.queryByRole('link', {
+        name: 'Открыть публичный профиль',
+      });
+      const hint = screen.queryByText(/Профиль пока недоступен в каталоге/);
+      expect(toggle.checked).toBe(true);
+      if (shown) {
+        expect(link?.getAttribute('href')).toBe('/professionals/profile-id');
+        expect(hint).toBeNull();
+      } else {
+        expect(link).toBeNull();
+        expect(hint).toBeTruthy();
+      }
+    }
+    checkVisibility(visible);
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
+    await screen.findByText('Профиль сохранён.');
+    expect(patch).toEqual({
+      name: profile.name,
+      published: true,
+      regionCodes: ['moscow'],
+    });
+    checkVisibility(!visible);
+  },
+);

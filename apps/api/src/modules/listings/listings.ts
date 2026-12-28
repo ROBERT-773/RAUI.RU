@@ -39,6 +39,9 @@ import {
 } from '../organizations/organizations';
 import { buildPublicPriceSnapshot } from './public-price-history';
 import { Media, MediaModule } from '../media/media';
+import { GeoModule } from '../geo/geo';
+import { RegionCatalogue } from '../geo/regions';
+import { PublicationQuotaModule, PublicationQuotas } from './publication-quota';
 import { enqueueImmediateListingNotifications } from '../product/subscription-outbox';
 export const transitions: Record<ListingState, ListingState[]> = {
   draft: ['processing'],
@@ -101,6 +104,8 @@ export class Listings {
     private readonly media: Media,
     private readonly audit: Audit,
     private readonly idem: Idempotency,
+    private readonly quotas: PublicationQuotas,
+    private readonly regions: RegionCatalogue,
   ) {}
   /** Internal capture at the authoritative public-policy query, in caller's transaction. */
   async publicPriceSnapshot(id: string, sql: Sql, capturedAt: Date) {
@@ -136,6 +141,7 @@ export class Listings {
       key,
       input,
       async (sql) => {
+        await this.quotas.assertCanCreate(sql, actor.id);
         const property = await this.properties.access(
           actor,
           input.propertyId,
@@ -205,9 +211,10 @@ export class Listings {
         `SELECT DISTINCT p.id, p.display_name AS name,
                 CASE WHEN p.agent_id IS NULL THEN 'agency' ELSE 'agent' END AS kind
          ${visibleProfessionals}
+         AND r.region_code = ANY($3::text[])
          AND (p.agent_id = $1 OR p.agency_id = $2)
          ORDER BY kind, p.id`,
-        [listing.seller_id, listing.organization_id],
+        [listing.seller_id, listing.organization_id, this.regions.codes()],
       ),
     ]);
     return {
@@ -477,6 +484,8 @@ export class ListingController {
 @Module({
   imports: [
     ListingAccessModule,
+    GeoModule,
+    PublicationQuotaModule,
     PropertiesModule,
     OrganizationsModule,
     MediaModule,

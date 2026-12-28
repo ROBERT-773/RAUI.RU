@@ -1,4 +1,7 @@
-import { migrationNames } from './runtime-image-verification.mjs';
+import {
+  migrationNames,
+  packagedMigrations,
+} from './runtime-image-verification.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -108,7 +111,7 @@ export function validateRelease(manifest, expectedSha, expectedRunId) {
   for (const path of [
     'apps/api/dist/main.js',
     'apps/web/.next/BUILD_ID',
-    ...migrationNames.map((name) => 'apps/api/migrations/' + name),
+    ...packagedMigrations.map((name) => 'apps/api/migrations/' + name),
     'pnpm-lock.yaml',
     'package.json',
     'infra/observability/alerts.yml',

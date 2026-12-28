@@ -6,32 +6,307 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { migrate } from './modules/database/migrate';
-const baseline = 'ff0094589a2835304ff994053e69daca276bb3ed';
+const migrations = resolve(
+  execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    encoding: 'utf8',
+  }).trim(),
+  'apps/api/migrations',
+);
+const original = 'ff0094589a2835304ff994053e69daca276bb3ed';
+const launch = '9d2ec36614a6b4de60f9c8f23a1a99f21bcc73b7';
 const quote = (value: string) => '"' + value.replaceAll('"', '""') + '"';
+function testDatabase() {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? '');
+  assert.ok(['localhost', '127.0.0.1'].includes(url.hostname));
+  assert.match(url.pathname, /^\/raui_test_[a-z0-9_]+$/);
+  assert.equal(process.env.NODE_ENV, 'test');
+  return url;
+}
 test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequence identity', async () => {
-  assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
-  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  await checkUpgrade(testDatabase(), original, 11);
+});
+
+test('Populated launch baseline 9d2ec366 upgrades from 12 to 34 unchanged and repeatably', async () => {
+  await withEmptyDatabase((url) => checkUpgrade(url, launch, 12));
+});
+
+async function withEmptyDatabase(run: (url: URL) => Promise<void>) {
+  const url = testDatabase();
+  const admin = new Pool({ connectionString: url.toString() });
+  const name = 'raui_test_' + randomUUID().replaceAll('-', '');
+  try {
+    await admin.query('CREATE DATABASE ' + quote(name));
+    try {
+      url.pathname = '/' + name;
+      await run(url);
+    } finally {
+      await admin.query('DROP DATABASE ' + quote(name) + ' WITH (FORCE)');
+    }
+  } finally {
+    await admin.end();
+  }
+}
+
+test('Upgrading the v2 approval column preserves its receipt, account, pending state and profile', async () => {
+  await withEmptyDatabase(async (url) => {
+    const pool = new Pool({ connectionString: url.toString() });
+    try {
+      const old = '116b1476432131061b73bb50c847f3c15cf4cfbc';
+      const dir = resolve(process.env.LOCAL_PRIVATE_DIR!, 'migrations-v2');
+      const file = '016_registration_approval.sql';
+      await mkdir(dir, { recursive: true });
+      const names = execFileSync(
+        'git',
+        ['ls-tree', '--full-tree', '--name-only', old + ':apps/api/migrations'],
+        { encoding: 'utf8' },
+      )
+        .trim()
+        .split(/\r?\n/);
+      assert.equal(names.length, 15);
+      for (const name of names) {
+        const bytes = execFileSync('git', [
+          'cat-file',
+          'blob',
+          old + ':apps/api/migrations/' + name,
+        ]);
+        assert.deepEqual(
+          bytes,
+          await readFile(
+            resolve(migrations, name === file ? 'legacy' : '.', name),
+          ),
+        );
+        await writeFile(resolve(dir, name), bytes);
+      }
+      await migrate(pool, dir);
+      const getLedger = async () =>
+        (await pool.query('SELECT * FROM schema_migrations ORDER BY name'))
+          .rows;
+      const prior = await getLedger();
+      const {
+        rows: [account],
+      } = await pool.query(
+        "INSERT INTO users(email,password_hash,display_name,role,registration_approval_state) VALUES('upgrade-v2@example.test','fixture-only','V2','agent','pending') RETURNING id",
+      );
+      const {
+        rows: [profile],
+      } = await pool.query(
+        "INSERT INTO public_professional_profiles(agent_id,display_name) VALUES($1,'Old profile') RETURNING id",
+        [account.id],
+      );
+      // A conflicting table forces the transition to roll back, including the old receipt.
+      await pool.query(
+        'CREATE TABLE registration_approval_requests (placeholder int)',
+      );
+      await assert.rejects(migrate(pool, migrations), /already exists/);
+      assert.deepEqual(
+        (await getLedger()).find((r) => r.name === file),
+        prior.find((r) => r.name === file),
+      );
+      await pool.query('DROP TABLE registration_approval_requests');
+      await migrate(pool, migrations);
+      const ledger = await getLedger();
+      assert.equal(ledger.length, 35);
+      await verifyCanonical(
+        ledger.filter((row) => row.name !== 'legacy/' + file),
+      );
+      for (const r of prior) {
+        const name = r.name === file ? 'legacy/' + file : r.name;
+        assert.deepEqual(
+          ledger.find((item) => item.name === name),
+          { ...r, name },
+        );
+      }
+      assert.equal(
+        ledger.find((item) => item.name === file).checksum,
+        createHash('sha256')
+          .update(await readFile(resolve(migrations, file)))
+          .digest('hex'),
+      );
+      const {
+        rows: [row],
+      } = await pool.query(
+        'SELECT u.public_id,u.registration_approval_state,p.id FROM users u JOIN public_professional_profiles p ON p.agent_id=u.id WHERE u.id=$1',
+        [account.id],
+      );
+      assert.equal(row.id, profile.id);
+      assert.equal(row.registration_approval_state, 'pending');
+      assert.match(row.public_id, /^[1-9]\d*$/);
+      await pool.query(
+        'INSERT INTO registration_approval_requests(user_id) VALUES ($1)',
+        [account.id],
+      );
+      await pool.query(
+        "INSERT INTO staff_permission_grants(user_id,permission,granted_by) VALUES ($1,'registration.read',$1)",
+        [account.id],
+      );
+      await migrate(pool, migrations);
+      assert.deepEqual(await getLedger(), ledger);
+      await pool.query(
+        "UPDATE schema_migrations SET checksum='unexpected' WHERE name=$1",
+        ['legacy/' + file],
+      );
+      await assert.rejects(
+        migrate(pool, migrations),
+        /Invalid archived registration receipt/,
+      );
+      await pool.query(
+        'UPDATE schema_migrations SET checksum=$1 WHERE name=$2',
+        [prior.find((r) => r.name === file).checksum, 'legacy/' + file],
+      );
+      await migrate(pool, migrations);
+      assert.deepEqual(await getLedger(), ledger);
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+type Receipt = { name: string; checksum: string };
+async function verifyCanonical(ledger: Receipt[]) {
+  const names = (await readdir(migrations))
+    .filter((n) => /^\d{3}_.+\.sql$/.test(n))
+    .sort();
+  assert.equal(names.length, 34);
+  assert.deepEqual(
+    ledger.map((r) => r.name),
+    names,
+  );
+  for (const { name, checksum } of ledger)
+    assert.equal(
+      checksum,
+      createHash('sha256')
+        .update(await readFile(resolve(migrations, name)))
+        .digest('hex'),
+      name,
+    );
+}
+
+test('Clean migration package has exactly 34 canonical receipts and is idempotent', async () => {
+  await withEmptyDatabase(async (url) => {
+    const pool = new Pool({ connectionString: url.toString() });
+    try {
+      const ledger = async () =>
+        (await pool.query('SELECT * FROM schema_migrations ORDER BY name'))
+          .rows;
+      await migrate(pool, migrations);
+      const first = await ledger();
+      await verifyCanonical(first);
+      await migrate(pool, migrations);
+      assert.deepEqual(await ledger(), first);
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+test('v4 upgrade from 17 to 34 preserves out-of-order 029, profiles, region and public ID', async () => {
+  await withEmptyDatabase(async (url) => {
+    const pool = new Pool({ connectionString: url.toString() });
+    try {
+      const v4 = '427dd4a41b1e1f79b9c16e52e47afd3edb51f29d';
+      const directory = resolve(
+        process.env.LOCAL_PRIVATE_DIR!,
+        'migrations-v4',
+      );
+      await mkdir(directory, { recursive: true });
+      const names = execFileSync(
+        'git',
+        ['ls-tree', '--full-tree', '--name-only', v4 + ':apps/api/migrations'],
+        { encoding: 'utf8' },
+      )
+        .trim()
+        .split(/\r?\n/)
+        .filter((n) => n.endsWith('.sql'));
+      assert.equal(names.length, 17);
+      assert.equal(names.at(-1), '029_public_professional_profiles.sql');
+      for (const name of names) {
+        const bytes = execFileSync('git', [
+          'cat-file',
+          'blob',
+          v4 + ':apps/api/migrations/' + name,
+        ]);
+        assert.deepEqual(
+          await readFile(resolve(migrations, name)),
+          bytes,
+          name,
+        );
+        await writeFile(resolve(directory, name), bytes);
+      }
+      await migrate(pool, directory);
+      const ledger = async () =>
+        (await pool.query('SELECT * FROM schema_migrations ORDER BY name'))
+          .rows;
+      const prior = await ledger();
+      assert.equal(prior.length, 17);
+      const {
+        rows: [user],
+      } = await pool.query(
+        "INSERT INTO users(email,password_hash,display_name,role,registration_approval_state) VALUES('v4@example.test','fixture-only','Example','agent','approved') RETURNING id",
+      );
+      const {
+        rows: [profile],
+      } = await pool.query(
+        "INSERT INTO public_professional_profiles(agent_id,display_name,published_at) VALUES($1,'Example',now()) RETURNING id",
+        [user.id],
+      );
+      await pool.query(
+        "INSERT INTO public_professional_regions(profile_id,region_code) VALUES($1,'moscow')",
+        [profile.id],
+      );
+      const snapshot = async () =>
+        (
+          await pool.query(
+            'SELECT u.id,u.public_id,u.registration_approval_state,p.id AS profile_id,p.display_name,p.published_at,r.region_code FROM users u JOIN public_professional_profiles p ON p.agent_id=u.id JOIN public_professional_regions r ON r.profile_id=p.id WHERE u.id=$1',
+            [user.id],
+          )
+        ).rows;
+      const before = await snapshot();
+      assert.equal(before.length, 1);
+      await migrate(pool, migrations);
+      const after = await ledger();
+      await verifyCanonical(after);
+      for (const row of prior)
+        assert.deepEqual(
+          after.find((r) => r.name === row.name),
+          row,
+        );
+      assert.deepEqual(await snapshot(), before);
+      await migrate(pool, migrations);
+      assert.deepEqual(await ledger(), after);
+      assert.deepEqual(await snapshot(), before);
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
+  const pool = new Pool({ connectionString: url.toString() });
   try {
     const directory = resolve(
       process.env.LOCAL_PRIVATE_DIR!,
-      'master-migrations',
+      'migrations-' + baseline,
     );
     await mkdir(directory, { recursive: true });
-    const names = (await readdir('migrations'))
-      .filter((name) => /^00[1-9]_|^01[01]_/.test(name))
+    const names = (await readdir(migrations))
+      .filter(
+        (name) =>
+          /^\d{3}_.+\.sql$/.test(name) && Number(name.slice(0, 3)) <= count,
+      )
       .sort();
-    assert.equal(names.length, 11);
+    assert.equal(names.length, count);
     for (const name of names) {
-      const original = execFileSync('git', [
-        'show',
+      const bytes = execFileSync('git', [
+        'cat-file',
+        'blob',
         `${baseline}:apps/api/migrations/${name}`,
       ]);
       assert.deepEqual(
-        await readFile('migrations/' + name),
-        original,
+        await readFile(resolve(migrations, name)),
+        bytes,
         `Immutable baseline ${name}`,
       );
-      await writeFile(resolve(directory, name), original);
+      await writeFile(resolve(directory, name), bytes);
     }
     await migrate(pool, directory);
     const user = randomUUID(),
@@ -101,7 +376,7 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
       const facts = [];
       for (const { tablename } of tables) {
         const data =
-          tablename === 'search_jobs'
+          tablename === 'search_jobs' && count === 11
             ? "to_jsonb(t)-'enqueued_at'"
             : tablename === 'addresses'
               ? "to_jsonb(t)-'region_code'"
@@ -160,11 +435,11 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
     const ledger = (
       await pool.query('SELECT * FROM schema_migrations ORDER BY name')
     ).rows;
-    await migrate(pool);
+    await migrate(pool, migrations);
     const upgradedLedger = (
       await pool.query('SELECT * FROM schema_migrations ORDER BY name')
     ).rows;
-    assert.equal(upgradedLedger.length, 34);
+    await verifyCanonical(upgradedLedger);
     for (const [index, name] of [
       [13, '014_user_public_id.sql'],
       [14, '015_staff_permissions.sql'],
@@ -192,7 +467,7 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
       assert.equal(
         upgradedLedger[index].checksum,
         createHash('sha256')
-          .update(await readFile('migrations/' + name))
+          .update(await readFile(resolve(migrations, name)))
           .digest('hex'),
       );
     }
@@ -259,17 +534,21 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
     assert.equal(
       upgradedLedger[12].checksum,
       createHash('sha256')
-        .update(await readFile('migrations/013_region_search.sql'))
+        .update(await readFile(resolve(migrations, '013_region_search.sql')))
         .digest('hex'),
     );
     assert.equal(upgradedLedger[11].name, '012_search_queue_observability.sql');
     assert.equal(
       upgradedLedger[11].checksum,
       createHash('sha256')
-        .update(await readFile('migrations/012_search_queue_observability.sql'))
+        .update(
+          await readFile(
+            resolve(migrations, '012_search_queue_observability.sql'),
+          ),
+        )
         .digest('hex'),
     );
-    await migrate(pool);
+    await migrate(pool, migrations);
     assert.deepEqual(
       (await pool.query('SELECT * FROM schema_migrations ORDER BY name')).rows,
       upgradedLedger,
@@ -422,7 +701,7 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
     assert.deepEqual(
       (
         await pool.query('SELECT * FROM schema_migrations ORDER BY name')
-      ).rows.slice(0, 11),
+      ).rows.slice(0, count),
       ledger,
     );
     const legacyRegion = (
@@ -440,13 +719,15 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
       ).rows[0].region_code,
       null,
     );
-    const queue = (
-      await pool.query(
-        'SELECT enqueued_at=updated_at AS preserved FROM search_jobs WHERE listing_id=$1',
-        [listing],
-      )
-    ).rows[0];
-    assert.equal(queue.preserved, true);
+    if (count === 11) {
+      const queue = (
+        await pool.query(
+          'SELECT enqueued_at=updated_at AS preserved FROM search_jobs WHERE listing_id=$1',
+          [listing],
+        )
+      ).rows[0];
+      assert.equal(queue.preserved, true);
+    }
     const revisionBefore = (
       await pool.query(
         'SELECT revision::text FROM search_jobs WHERE listing_id=$1',
@@ -499,4 +780,4 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
   } finally {
     await pool.end();
   }
-});
+}

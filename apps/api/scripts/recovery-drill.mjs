@@ -9,7 +9,7 @@ import { resolve, dirname, basename } from 'node:path';
 import { watchPoolErrors, boundedOperation } from './e2e-runtime.mjs';
 import { pipeline } from 'node:stream/promises';
 import assert from 'node:assert/strict';
-import { migrationNames } from '../../../scripts/runtime-image-verification.mjs';
+import { verifyMigrationLedger } from '../../../scripts/runtime-image-verification.mjs';
 import {
   cleanupRecovery,
   sequenceNextValue,
@@ -139,9 +139,9 @@ async function run() {
       await snapshot.query('SELECT pg_export_snapshot() AS snapshot')
     ).rows[0].snapshot;
     const expected = await monitor.run(() => fingerprint(snapshot));
-    assert.deepEqual(
-      expected.migrations.map(({ name }) => name),
-      migrationNames,
+    const canonicalCount = await verifyMigrationLedger(
+      expected.migrations,
+      resolve('migrations'),
     );
     assert.ok(expected.sequences.some((s) => s.is_called));
     assert.ok(expected.sequences.some((s) => !s.is_called));
@@ -274,7 +274,7 @@ async function run() {
       databaseDumpMs: dumpMs,
       totalDrillMs: performance.now() - started,
       tablesVerified: expected.tables.length,
-      migrationsVerified: expected.migrations.length,
+      migrationsVerified: canonicalCount,
       sequencesVerified: expected.sequences.length,
       sequenceStateAndConfig: 'verified',
       sequenceNextValuesVerified: expected.sequences.length,

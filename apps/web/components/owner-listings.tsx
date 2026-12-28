@@ -9,7 +9,7 @@ import ListingUploadControls from './listing-upload-controls';
 import ListingUploadProgress, {
   type UploadProgress,
 } from './listing-upload-progress';
-import { api, ApiError } from '../lib/client';
+import { api, ApiError, quotaMessages } from '../lib/client';
 import SavedListingPreview from './saved-listing-preview';
 import ListingEditorStatus from './listing-editor-status';
 import SavedListingsList from './saved-listings-list';
@@ -68,6 +68,19 @@ interface PublicationQuota {
   limit: number | null;
   publishedObjects: number | null;
   remaining: number | null;
+  monthlyRemaining: number | null;
+}
+function publicationBlock(quota: PublicationQuota | null) {
+  if (!quota?.applies) return null;
+  if (quota.monthlyRemaining === 0) {
+    const message = quotaMessages.monthly;
+    return quota.publishedObjects
+      ? message +
+          ' Для новой публикации также потребуется приостановить действующее объявление.'
+      : message;
+  }
+  if (quota.remaining === 0) return quotaMessages.active;
+  return '';
 }
 interface Media {
   id: string;
@@ -143,6 +156,7 @@ export default function OwnerListings({
     sellerRole,
   );
   const [quota, setQuota] = useState<PublicationQuota | null>(null);
+  const quotaMessage = publicationBlock(quota);
   const [quotaError, setQuotaError] = useState(false);
   const [quotaLoading, setQuotaLoading] = useState(false);
   const quotaGeneration = useRef(0);
@@ -574,15 +588,10 @@ export default function OwnerListings({
               {quota?.applies && (
                 <p>
                   Активных объявлений: {quota.publishedObjects} из {quota.limit}
-                  . Свободных мест: {quota.remaining}.
+                  .{!quotaMessage && ` Свободных мест: ${quota.remaining}.`}
                 </p>
               )}
-              {quota?.applies && quota.publishedObjects! >= quota.limit! && (
-                <p>
-                  Лимит новых объектов достигнут. Уже опубликованные объявления
-                  сохраняются.
-                </p>
-              )}
+              {quotaMessage && <p role="status">{quotaMessage}</p>}
               {quotaError && (
                 <p role="alert">
                   Не удалось загрузить лимит публикации. Обновите данные.
@@ -590,8 +599,7 @@ export default function OwnerListings({
               )}
               <p>
                 Разрешено одно активное объявление и три публикации в
-                календарный месяц. Чтобы освободить место, приостановите
-                действующее объявление.
+                календарный месяц.
               </p>
               <p>
                 Приостановка не уменьшает число публикаций за месяц. Повторная
@@ -600,13 +608,12 @@ export default function OwnerListings({
               </p>
               <p>
                 Если одобрение не прошло из-за лимита, заявка остаётся на
-                модерации. После освобождения места сотрудник может повторить
-                одобрение той же заявки. Отправлять её заново не нужно.
+                модерации. Когда публикация станет доступна, сотрудник сможет
+                повторить одобрение. Отправлять заявку заново не нужно.
               </p>
               <p>
-                Создавать и редактировать черновики, добавлять фотографии и
-                отправлять объявления на модерацию можно и при достигнутом
-                лимите.
+                При достижении лимита создать новый объект нельзя. Сохранённые
+                черновики можно редактировать и отправлять на модерацию.
               </p>
               <button
                 type="button"
@@ -621,6 +628,10 @@ export default function OwnerListings({
             regions={regions}
             sellerRole={sellerRole}
             initialAgencyId={initialAgencyId}
+            quotaMessage={quotaMessage}
+            onQuotaExceeded={() => {
+              if (owner) void refreshQuota();
+            }}
             onBusyChange={(value) => {
               if (mounted.current) setCreating(value);
             }}

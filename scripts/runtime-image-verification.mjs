@@ -43,6 +43,35 @@ export const migrationNames = [
   '033_commercial_automatic_gates.sql',
   '034_staff_totp.sql',
 ];
+
+// A v2 database can carry one additional receipt. It is never an active step.
+export const archivedApproval = 'legacy/016_registration_approval.sql';
+const archivedChecksum =
+  '901bb3dedc01035725d16952e0f1eb5eff3d7b7a1620f54d3a36b79094ecfea8';
+export const packagedMigrations = [...migrationNames, archivedApproval];
+
+export async function verifyMigrationLedger(rows, directory) {
+  const expected =
+    rows.length === migrationNames.length ? migrationNames : packagedMigrations;
+  assert.deepEqual(
+    rows.map(({ name }) => name).sort(),
+    expected,
+    'Unexpected migration ledger',
+  );
+  for (const { name, checksum } of rows) {
+    if (name === archivedApproval)
+      assert.equal(checksum, archivedChecksum, 'Unknown archived 016 checksum');
+    assert.equal(
+      createHash('sha256')
+        .update(await readFile(resolve(directory, name)))
+        .digest('hex'),
+      checksum,
+      'Unexpected database migration checksum: ' + name,
+    );
+  }
+  return migrationNames.length;
+}
+
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');
   assert.deepEqual(
@@ -50,17 +79,26 @@ export async function verifyMigrationPackage(root) {
     migrationNames,
     'Complete migration SQL package required',
   );
+  assert.deepEqual(
+    await readdir(resolve(directory, 'legacy')),
+    ['016_registration_approval.sql'],
+    'Unexpected archived migrations',
+  );
   const rows = (await readFile(resolve(root, 'migration-sha256.txt'), 'utf8'))
     .trim()
     .split('\n');
   const files = [];
   for (const row of rows) {
     const match = row.match(
-      /^([a-f0-9]{64})\s+(apps\/api\/migrations\/\d+_[a-z0-9_]+\.sql)$/,
+      /^([a-f0-9]{64})\s+(apps\/api\/migrations\/(?:legacy\/)?\d+_[a-z0-9_]+\.sql)$/,
     );
     assert.ok(match, 'Invalid migration checksum manifest');
     const [, hash, file] = match;
-    files.push(file.replace('apps/api/migrations/', ''));
+    const name = file.slice('apps/api/migrations/'.length);
+    assert.ok(packagedMigrations.includes(name), 'Unexpected migration file');
+    if (name === archivedApproval)
+      assert.equal(hash, archivedChecksum, 'Unknown archived 016 checksum');
+    files.push(name);
     assert.equal(
       createHash('sha256')
         .update(await readFile(resolve(root, file)))
@@ -71,7 +109,7 @@ export async function verifyMigrationPackage(root) {
   }
   assert.deepEqual(
     files.sort(),
-    migrationNames,
+    packagedMigrations,
     'Complete nonduplicate migration checksum manifest required',
   );
 }

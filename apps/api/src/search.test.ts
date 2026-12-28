@@ -40,6 +40,24 @@ test('search contract validates finite ranges, strict attributes, bounds and clo
     true,
   );
 });
+test('land and gate filters use the same field types in search and map selection', () => {
+  const attributes = {
+    land_area: { min: 600 },
+    land_status: 'ИЖС',
+    automatic_gates: false,
+  };
+  assert.deepEqual(searchSchema.parse({ attributes }).attributes, attributes);
+  for (const invalid of [
+    { land_area: '600' },
+    { land_area: { min: 600, max: 599 } },
+    { land_status: true },
+    { automatic_gates: 'true' },
+  ])
+    assert.equal(
+      searchSchema.safeParse({ attributes: invalid }).success,
+      false,
+    );
+});
 test('filters stay nested and ranges preserve zero; sort has unique tie-breaker', () => {
   const query = indexQuery(
     searchSchema.parse({

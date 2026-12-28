@@ -1,15 +1,23 @@
+import type { Metadata } from 'next';
+import Image from 'next/image';
+import { headers } from 'next/headers';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { Card } from '../../../components/card';
-import { publicProfessional, publicRegions } from '../../../lib/server';
+import { publicProfessional, publicRegions, site } from '../../../lib/server';
+import { jsonLd } from '../../../lib/security';
 
-export default async function Page({
-  params,
-  searchParams,
-}: {
+type Props = {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ region?: string; page?: string }>;
-}) {
+};
+
+const labels = {
+  agent: 'Агент по недвижимости',
+  agency: 'Агентство недвижимости',
+};
+
+async function loadProfile({ params, searchParams }: Props) {
   const [{ id }, { region, page }, regions] = await Promise.all([
     params,
     searchParams,
@@ -22,6 +30,25 @@ export default async function Page({
       : 1;
   const profile = await publicProfessional(id, selected?.code, pageNumber);
   if (!profile) notFound();
+  return { id, regions, selected, pageNumber, profile };
+}
+
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const { profile } = await loadProfile(props);
+  const title = profile.name + ' — ' + labels[profile.kind] + ' | RAUI.RU';
+  const description = 'Публичный профиль и регионы работы — ' + profile.name;
+  const url = site + '/professionals/' + profile.id;
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { title, description, url },
+  };
+}
+
+export default async function Page(props: Props) {
+  const { id, regions, selected, pageNumber, profile } =
+    await loadProfile(props);
   function pageHref(number: number) {
     const query = new URLSearchParams();
     if (selected) query.set('region', selected.code);
@@ -34,6 +61,13 @@ export default async function Page({
     profile.regionCodes.includes(code),
   );
 
+  const structured = {
+    '@context': 'https://schema.org',
+    '@type': profile.kind === 'agent' ? 'Person' : 'RealEstateAgent',
+    name: profile.name,
+    url: site + '/professionals/' + profile.id,
+    image: site + profile.avatarUrl,
+  };
   return (
     <main id="content">
       <Link
@@ -47,18 +81,31 @@ export default async function Page({
       >
         Агенты и агентства
       </Link>
-      <h1>{profile.name}</h1>
-      <p>
-        {profile.kind === 'agent'
-          ? 'Агент по недвижимости'
-          : 'Агентство недвижимости'}
-      </p>
-      <h2>Регионы работы</h2>
-      <ul>
-        {workRegions.map(({ code, name }) => (
-          <li key={code}>{name}</li>
-        ))}
-      </ul>
+      <article
+        className="panel"
+        style={{
+          maxWidth: '42rem',
+          marginInline: 'auto',
+          overflowWrap: 'anywhere',
+        }}
+      >
+        <Image
+          src={profile.avatarUrl}
+          unoptimized
+          width={96}
+          height={96}
+          alt=""
+        />
+        <p>{labels[profile.kind]}</p>
+        <h1>{profile.name}</h1>
+        <h2>Регионы работы</h2>
+        <ul>
+          {workRegions.map(({ code, name }) => (
+            <li key={code}>{name}</li>
+          ))}
+        </ul>
+        <Link href="/search">Перейти к поиску недвижимости</Link>
+      </article>
       <section aria-labelledby="professional-listings">
         <h2 id="professional-listings">Опубликованные объявления</h2>
         {workRegions.length > 0 && (
@@ -114,6 +161,11 @@ export default async function Page({
           </nav>
         )}
       </section>
+      <script
+        type="application/ld+json"
+        nonce={(await headers()).get('x-nonce') ?? undefined}
+        dangerouslySetInnerHTML={{ __html: jsonLd(structured) }}
+      />
     </main>
   );
 }

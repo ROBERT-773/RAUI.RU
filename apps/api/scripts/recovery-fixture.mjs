@@ -1,3 +1,4 @@
+import { migrationNames } from '../../../scripts/runtime-image-verification.mjs';
 import { Pool } from 'pg';
 import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -147,7 +148,9 @@ try {
     run,
   );
   console.log(
-    'Encrypted populated fixture restore verified with complete scratch cleanup: domain/history/audit,PostGIS,21 migrations and sequence identity',
+    'Encrypted populated fixture restore verified with complete scratch cleanup: domain/history/audit,PostGIS,' +
+      migrationNames.length +
+      ' migrations and sequence identity',
   );
 } catch {
   console.error(
