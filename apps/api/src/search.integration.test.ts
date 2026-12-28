@@ -440,6 +440,84 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         },
       );
     }
+    const updateProperty = (id: string, category: string, attributes: object) =>
+      pool.query(
+        'UPDATE properties p SET category_code=$2,attributes=$3 FROM listings l WHERE l.id=$1 AND l.property_id=p.id',
+        [id, category, attributes],
+      );
+    await t.test(
+      'land area, land status and automatic gates filter indexed sales, map and selection',
+      async () => {
+        const check = async (
+          category: string,
+          attributes: object,
+          expected: string[],
+        ) => {
+          const definition = {
+            category,
+            dealType: 'sale',
+            attributes,
+            bounds: [37, 55, 38, 56],
+          };
+          const list = await call('search', 'POST', definition);
+          assert.equal(list.status, 201);
+          assert.equal(list.data.total, expected.length);
+          assert.deepEqual(
+            (list.data.items as { id: string }[]).map((item) => item.id),
+            expected,
+          );
+          const map = await call('search/map', 'POST', definition);
+          assert.equal(map.status, 201);
+          const markers = map.data.markers as { listingIds: string[] }[];
+          assert.deepEqual(
+            markers.flatMap((m) => m.listingIds),
+            expected,
+          );
+          const selection = await call('search/selection', 'POST', {
+            ids: [first, second],
+            definition,
+          });
+          assert.equal(selection.status, 201);
+          assert.deepEqual(
+            (selection.data.items as { id: string }[]).map((item) => item.id),
+            expected,
+          );
+        };
+        try {
+          await updateProperty(first, 'house', {
+            area: 100,
+            land_area: 600,
+            land_status: 'ИЖС',
+          });
+          await updateProperty(second, 'commercial', {
+            area: 90,
+            automatic_gates: true,
+          });
+          while (await search.sync()) {
+            /* Refresh the index before querying the sales. */
+          }
+          await check('house', { land_area: { min: 600 } }, [first]);
+          await check('house', { land_area: { max: 599 } }, []);
+          await check('house', { land_status: 'ИЖС' }, [first]);
+          await check('house', { land_status: 'ЛПХ' }, []);
+          await check('commercial', { automatic_gates: true }, [second]);
+          await check('commercial', { automatic_gates: false }, []);
+        } finally {
+          for (const [id, rooms] of [
+            [first, 2],
+            [second, 3],
+          ] as const)
+            await updateProperty(id, 'apartment', {
+              area: 50,
+              rooms,
+              elevator: true,
+            });
+          while (await search.sync()) {
+            /* Restore the apartment fixtures. */
+          }
+        }
+      },
+    );
     await t.test(
       'regional search combines house rental terms and commercial filters with live indexed data',
       async () => {
@@ -450,10 +528,7 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           deal: string,
           terms: object,
         ) => {
-          await pool.query(
-            'UPDATE properties p SET category_code=$2,attributes=$3 FROM listings l WHERE l.id=$1 AND l.property_id=p.id',
-            [id, category, attributes],
-          );
+          await updateProperty(id, category, attributes);
           await pool.query(
             'UPDATE listings SET deal_type=$2,terms=$3 WHERE id=$1',
             [id, deal, terms],
