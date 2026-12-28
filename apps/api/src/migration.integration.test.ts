@@ -11,6 +11,8 @@ const launch = '9d2ec36614a6b4de60f9c8f23a1a99f21bcc73b7';
 const additions = [
   '012_search_queue_observability.sql',
   '013_region_search.sql',
+  '014_user_public_id.sql',
+  '015_staff_permissions.sql',
   '016_registration_approval.sql',
   '029_public_professional_profiles.sql',
 ];
@@ -26,9 +28,11 @@ test('Populated current-master upgrade preserves facts, ledger, PostGIS and sequ
   await checkUpgrade(testDatabase(), original, 11);
 });
 
-test('Populated launch baseline 9d2ec366 upgrades from 12 to 15 unchanged and repeatably', async () => {
-  // The runner supplies one fresh database per file. Use a second one so
-  // the older upgrade and its append-only history remain intact.
+test('Populated launch baseline 9d2ec366 upgrades from 12 to 17 unchanged and repeatably', async () => {
+  await withEmptyDatabase((url) => checkUpgrade(url, launch, 12));
+});
+
+async function withEmptyDatabase(run: (url: URL) => Promise<void>) {
   const url = testDatabase();
   const admin = new Pool({ connectionString: url.toString() });
   const name = 'raui_test_' + randomUUID().replaceAll('-', '');
@@ -36,13 +40,110 @@ test('Populated launch baseline 9d2ec366 upgrades from 12 to 15 unchanged and re
     await admin.query('CREATE DATABASE ' + quote(name));
     try {
       url.pathname = '/' + name;
-      await checkUpgrade(url, launch, 12);
+      await run(url);
     } finally {
       await admin.query('DROP DATABASE ' + quote(name) + ' WITH (FORCE)');
     }
   } finally {
     await admin.end();
   }
+}
+
+test('Upgrading the v2 approval column preserves its receipt, account, pending state and profile', async () => {
+  await withEmptyDatabase(async (url) => {
+    const pool = new Pool({ connectionString: url.toString() });
+    try {
+      const old = '116b1476432131061b73bb50c847f3c15cf4cfbc';
+      const dir = resolve(process.env.LOCAL_PRIVATE_DIR!, 'migrations-v2');
+      const file = '016_registration_approval.sql';
+      await mkdir(dir, { recursive: true });
+      const names = execFileSync(
+        'git',
+        ['ls-tree', '--name-only', old + ':apps/api/migrations'],
+        { encoding: 'utf8' },
+      )
+        .trim()
+        .split(/\r?\n/);
+      assert.equal(names.length, 15);
+      for (const name of names) {
+        const bytes = execFileSync('git', [
+          'cat-file',
+          'blob',
+          old + ':apps/api/migrations/' + name,
+        ]);
+        assert.deepEqual(
+          bytes,
+          await readFile(
+            'migrations/' + (name === file ? 'legacy/' : '') + name,
+          ),
+        );
+        await writeFile(resolve(dir, name), bytes);
+      }
+      await migrate(pool, dir);
+      const getLedger = async () =>
+        (await pool.query('SELECT * FROM schema_migrations ORDER BY name'))
+          .rows;
+      const prior = await getLedger();
+      const {
+        rows: [account],
+      } = await pool.query(
+        "INSERT INTO users(email,password_hash,display_name,role,registration_approval_state) VALUES('upgrade-v2@example.test','fixture-only','V2','agent','pending') RETURNING id",
+      );
+      const {
+        rows: [profile],
+      } = await pool.query(
+        "INSERT INTO public_professional_profiles(agent_id,display_name) VALUES($1,'Old profile') RETURNING id",
+        [account.id],
+      );
+      // A conflicting table forces the transition to roll back, including the old receipt.
+      await pool.query(
+        'CREATE TABLE registration_approval_requests (placeholder int)',
+      );
+      await assert.rejects(migrate(pool), /already exists/);
+      assert.deepEqual(
+        (await getLedger()).find((r) => r.name === file),
+        prior.find((r) => r.name === file),
+      );
+      await pool.query('DROP TABLE registration_approval_requests');
+      await migrate(pool);
+      const ledger = await getLedger();
+      assert.equal(ledger.length, 18);
+      for (const r of prior) {
+        const name = r.name === file ? 'legacy/' + file : r.name;
+        assert.deepEqual(
+          ledger.find((item) => item.name === name),
+          { ...r, name },
+        );
+      }
+      assert.equal(
+        ledger.find((item) => item.name === file).checksum,
+        createHash('sha256')
+          .update(await readFile('migrations/' + file))
+          .digest('hex'),
+      );
+      const {
+        rows: [row],
+      } = await pool.query(
+        'SELECT u.public_id,u.registration_approval_state,p.id FROM users u JOIN public_professional_profiles p ON p.agent_id=u.id WHERE u.id=$1',
+        [account.id],
+      );
+      assert.equal(row.id, profile.id);
+      assert.equal(row.registration_approval_state, 'pending');
+      assert.match(row.public_id, /^[1-9]\d*$/);
+      await pool.query(
+        'INSERT INTO registration_approval_requests(user_id) VALUES ($1)',
+        [account.id],
+      );
+      await pool.query(
+        "INSERT INTO staff_permission_grants(user_id,permission,granted_by) VALUES ($1,'registration.read',$1)",
+        [account.id],
+      );
+      await migrate(pool);
+      assert.deepEqual(await getLedger(), ledger);
+    } finally {
+      await pool.end();
+    }
+  });
 });
 
 async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
@@ -121,7 +222,9 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
       'INSERT INTO notification_preferences(user_id,in_app,email,sms,push,transactional) VALUES($1,false,true,false,true,false)',
       [user],
     );
-    const profileTables = [
+    const addedTables = [
+      'staff_permission_grants',
+      'registration_approval_requests',
       'public_professional_profiles',
       'public_professional_regions',
     ];
@@ -133,13 +236,14 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
       ).rows;
       const facts = [];
       for (const { tablename } of tables) {
-        if (legacyOnly && profileTables.includes(tablename)) continue;
+        if (legacyOnly && addedTables.includes(tablename)) continue;
         let data = 'to_jsonb(t)';
         if (legacyOnly) {
           if (tablename === 'search_jobs' && count === 11)
             data += "-'enqueued_at'";
           if (tablename === 'addresses') data += "-'region_code'";
-          if (tablename === 'users') data += "-'registration_approval_state'";
+          if (tablename === 'users')
+            data += "-'registration_approval_state'-'public_id'";
         }
         const rows = (
           await pool.query(
@@ -158,6 +262,8 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
           "SELECT sequencename,data_type::text,start_value,min_value,max_value,increment_by,cycle,cache_size FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename",
         )
       ).rows) {
+        if (legacyOnly && config.sequencename === 'users_public_id_seq')
+          continue;
         const state = (
           await pool.query(
             `SELECT last_value::text,is_called FROM public.${quote(config.sequencename)}`,
@@ -187,7 +293,7 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
     const upgradedLedger = (
       await pool.query('SELECT * FROM schema_migrations ORDER BY name')
     ).rows;
-    assert.equal(upgradedLedger.length, 15);
+    assert.equal(upgradedLedger.length, 17);
     assert.deepEqual(upgradedLedger.slice(0, count), ledger);
     assert.deepEqual(
       upgradedLedger.slice(11).map(({ name }) => name),
@@ -202,8 +308,16 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
       );
     }
     assert.deepEqual(await snapshot(true), before);
+    const {
+      rows: [oldAccount],
+    } = await pool.query('SELECT public_id FROM users WHERE id=$1', [user]);
+    assert.match(oldAccount.public_id, /^[1-9]\d*$/);
+    await assert.rejects(
+      pool.query('UPDATE users SET public_id=DEFAULT WHERE id=$1', [user]),
+      /immutable/,
+    );
     const upgraded = await snapshot();
-    for (const table of profileTables)
+    for (const table of addedTables)
       assert.equal(upgraded.facts.find((row) => row.table === table)?.count, 0);
     assert.deepEqual(
       (
@@ -239,10 +353,11 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
     }
     const registered = (
       await pool.query(
-        "INSERT INTO users(email,password_hash,display_name,role) VALUES('after@example.test','fixture-only','New agent','agent') RETURNING id,registration_approval_state",
+        "INSERT INTO users(email,password_hash,display_name,role) VALUES('after@example.test','fixture-only','New agent','agent') RETURNING id,registration_approval_state,public_id",
       )
     ).rows[0];
     assert.equal(registered.registration_approval_state, 'approved');
+    assert.notEqual(registered.public_id, oldAccount.public_id);
     const profile = (
       await pool.query(
         "INSERT INTO public_professional_profiles(agent_id,display_name) VALUES($1,'New agent') RETURNING id,published_at",
