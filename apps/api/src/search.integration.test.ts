@@ -274,15 +274,16 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           const settings =
             'search/professional-profile' +
             (kind === 'agency' ? '/agency/' + organization : '');
-          const save = (published: boolean) =>
+          const save = (published: boolean, actor = user) =>
             call(
               settings,
               'PATCH',
               { name: 'Публичное имя', regionCodes: ['moscow'], published },
-              user,
+              actor,
             );
           const draft = await save(false);
           assert.equal(draft.status, 200);
+          assert.equal(draft.data.visible, false);
           const id = draft.data.id as string;
           const lookup = (value = id) =>
             call('search/professionals/' + value, 'GET');
@@ -305,6 +306,13 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           const published = await save(true);
           assert.equal(published.status, 200);
           assert.equal(published.data.id, id);
+          assert.equal(published.data.visible, true);
+          const readSettings = async (actor = user) => {
+            const result = await call(settings, 'GET', undefined, actor);
+            assert.equal(result.status, 200);
+            return result.data.profile;
+          };
+          assert.deepEqual(await readSettings(), published.data);
           const card = await lookup();
           assert.equal(card.status, 200);
           assert.deepEqual(card.data, {
@@ -351,6 +359,11 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
             );
             await hidden();
             assert.deepEqual(await linked(), []);
+            assert.deepEqual(await readSettings(), {
+              ...published.data,
+              regionCodes: ['retired_region'],
+              visible: false,
+            });
             assert.equal((await save(true)).status, 200);
             assert.deepEqual(await linked(), [summary]);
             assert.equal((await save(false)).status, 200);
@@ -390,19 +403,36 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
               [organization],
             );
             await pool.query(
-              'UPDATE memberships SET active=false WHERE organization_id=$1',
-              [organization],
+              "INSERT INTO memberships(organization_id,user_id,role) VALUES($1,$2,'admin')",
+              [organization, buyer],
             );
+            await pool.query(
+              'UPDATE memberships SET active=false WHERE organization_id=$1 AND user_id=$2',
+              [organization, user],
+            );
+            assert.equal(
+              (await call(settings, 'GET', undefined, user)).status,
+              403,
+            );
+            assert.equal((await save(true)).status, 403);
+            const unavailable = { ...published.data, visible: false };
+            assert.deepEqual(await readSettings(buyer), unavailable);
+            const byManager = await save(true, buyer);
+            assert.equal(byManager.status, 200);
+            assert.deepEqual(byManager.data, unavailable);
             await hidden();
             await pool.query(
-              "UPDATE memberships SET active=true,role='admin' WHERE organization_id=$1",
-              [organization],
+              "UPDATE memberships SET active=true,role='admin' WHERE organization_id=$1 AND user_id=$2",
+              [organization, user],
             );
+            assert.deepEqual(await readSettings(), unavailable);
+            assert.deepEqual((await save(true)).data, unavailable);
             await hidden();
             await pool.query(
-              "UPDATE memberships SET role='owner' WHERE organization_id=$1",
-              [organization],
+              "UPDATE memberships SET role='owner' WHERE organization_id=$1 AND user_id=$2",
+              [organization, user],
             );
+            assert.deepEqual(await readSettings(buyer), published.data);
           }
           assert.deepEqual(await lookup(), card);
           assert.equal((await save(false)).status, 200);

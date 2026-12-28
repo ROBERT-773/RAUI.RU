@@ -27,7 +27,7 @@ import {
   hash,
   uuid,
 } from '../../common/security';
-import { Database } from '../database/database';
+import { Database, type Sql } from '../database/database';
 import {
   PaidPlacementModule,
   PaidPlacementService,
@@ -112,6 +112,29 @@ export class Search {
       ids ? [ids] : [],
     );
   }
+  private async profileSettings(
+    ownerColumn: 'agent_id' | 'agency_id',
+    ownerId: string,
+    sql: Sql,
+  ) {
+    const [profile] = await this.db.rows<{
+      id: string;
+      name: string;
+      published: boolean;
+      visible: boolean;
+      regionCodes: string[];
+    }>(
+      `SELECT own.id, own.display_name AS name, own.published_at IS NOT NULL AS published,
+              EXISTS (SELECT 1 ${visibleProfessionals}
+                      AND p.id = own.id AND r.region_code = ANY($2::text[])) AS visible,
+              ARRAY(SELECT r.region_code FROM public_professional_regions r
+                    WHERE r.profile_id = own.id ORDER BY r.region_code) AS "regionCodes"
+       FROM public_professional_profiles own WHERE own.${ownerColumn} = $1`,
+      [ownerId, this.regions.codes()],
+      sql,
+    );
+    return profile ?? null;
+  }
   async ownProfessional(actor: Actor, agencyId?: string) {
     if (agencyId) {
       const permission = await this.organizations.permission(
@@ -122,13 +145,13 @@ export class Search {
       if (permission.kind !== 'agency') throw new ForbiddenException();
     } else if (actor.role !== 'agent') throw new ForbiddenException();
     const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
-    const [profile] = await this.db.rows(
-      `SELECT p.id, p.display_name AS name, p.published_at IS NOT NULL AS published,
-              ARRAY(SELECT r.region_code FROM public_professional_regions r WHERE r.profile_id=p.id ORDER BY r.region_code) AS "regionCodes"
-       FROM public_professional_profiles p WHERE p.${ownerColumn}=$1`,
-      [agencyId ?? actor.id],
-    );
-    return { profile: profile ?? null };
+    return {
+      profile: await this.profileSettings(
+        ownerColumn,
+        agencyId ?? actor.id,
+        this.db.pool,
+      ),
+    };
   }
   async saveProfessional(actor: Actor, body: unknown, agencyId?: string) {
     if (!agencyId && actor.role !== 'agent') throw new ForbiddenException();
@@ -182,12 +205,13 @@ export class Search {
         'INSERT INTO public_professional_regions SELECT $1, unnest($2::text[])',
         [profile.id, regions],
       );
-      return {
-        id: profile.id,
-        name: input.name,
-        regionCodes: regions,
-        published: input.published,
-      };
+      const saved = await this.profileSettings(
+        ownerColumn,
+        agencyId ?? actor.id,
+        sql,
+      );
+      if (!saved) throw new Error('Saved profile not found');
+      return { ...saved, regionCodes: regions };
     });
   }
   async professionals(query: unknown) {

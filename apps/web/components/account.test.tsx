@@ -7,6 +7,7 @@ import {
   screen,
 } from '@testing-library/react';
 import Account from './account';
+import AgentPublicProfile from './agent-public-profile';
 const profileCallbacks = vi.hoisted(() => ({
   expire: undefined as (() => void) | undefined,
 }));
@@ -1266,3 +1267,56 @@ for (const delayed of ['notifications', 'preferences'])
     expect(screen.queryByText(/Цена снизилась до/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).toBeNull();
   });
+
+test.each([false, true])(
+  'agency editor keeps the published preference and links only when visible (initially %s)',
+  async (visible) => {
+    const profile = {
+      id: 'profile-id',
+      name: 'Город',
+      regionCodes: ['moscow'],
+      published: true,
+      visible,
+    };
+    const path = '/api/v1/search/professional-profile/agency/agency-id';
+    let patch: unknown;
+    stubFetch('fetch', async (url, init) => {
+      if (url === '/api/v1/regions')
+        return Response.json({ items: [{ code: 'moscow', name: 'Москва' }] });
+      if (url !== path) throw new Error('Unexpected URL');
+      if (init?.method === 'PATCH') {
+        patch = JSON.parse(String(init.body));
+        return Response.json({ ...profile, visible: !visible });
+      }
+      return Response.json({ profile });
+    });
+    render(<AgentPublicProfile agencyId="agency-id" />);
+    fireEvent.click(screen.getByText('Публичный профиль агентства'));
+    const toggle = (await screen.findByLabelText(
+      'Показывать в каталоге',
+    )) as HTMLInputElement;
+    function checkVisibility(shown: boolean) {
+      const link = screen.queryByRole('link', {
+        name: 'Открыть публичный профиль',
+      });
+      const hint = screen.queryByText(/Профиль пока недоступен в каталоге/);
+      expect(toggle.checked).toBe(true);
+      if (shown) {
+        expect(link?.getAttribute('href')).toBe('/professionals/profile-id');
+        expect(hint).toBeNull();
+      } else {
+        expect(link).toBeNull();
+        expect(hint).toBeTruthy();
+      }
+    }
+    checkVisibility(visible);
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить профиль' }));
+    await screen.findByText('Профиль сохранён.');
+    expect(patch).toEqual({
+      name: profile.name,
+      published: true,
+      regionCodes: ['moscow'],
+    });
+    checkVisibility(!visible);
+  },
+);

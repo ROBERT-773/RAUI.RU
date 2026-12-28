@@ -778,6 +778,33 @@ test('OpenAPI exposes public regional filters and paginated profile with avatar'
     assert.ok(JSON.stringify(profile).includes(key));
 });
 
+test('Own profile responses separate the publication preference from guest visibility', () => {
+  for (const path of [
+    '/v1/search/professional-profile',
+    '/v1/search/professional-profile/agency/{id}',
+  ]) {
+    const document: OpenAPIObject = {
+      openapi: '3.0.0',
+      info: { title: 'fixture', version: '1' },
+      paths: { [path]: { get: { responses: {} }, patch: { responses: {} } } },
+    };
+    enrichOpenApi(document);
+    for (const method of ['get', 'patch'] as const) {
+      const operation = document.paths[path]![method]!;
+      assert.deepEqual(operation.security, [{ bearer: [] }, { cookie: [] }]);
+      const body = operation.responses!['200'];
+      assert.ok(body && 'content' in body);
+      const schema = body.content!['application/json']!.schema!;
+      assert.ok('properties' in schema);
+      const profile = method === 'get' ? schema.properties!.profile! : schema;
+      assert.ok('required' in profile);
+      assert.ok(profile.required?.includes('visible'));
+      assert.ok(profile.required?.includes('published'));
+      if (method === 'get') assert.equal(profile.nullable, true);
+    }
+  }
+});
+
 test('organization membership OpenAPI documents irreversible partner revocation', () => {
   const document: OpenAPIObject = {
     openapi: '3.0.0',

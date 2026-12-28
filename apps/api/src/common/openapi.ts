@@ -1085,6 +1085,48 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
+      if (
+        [
+          'get /v1/search/professional-profile',
+          'get /v1/search/professional-profile/agency/{id}',
+          'patch /v1/search/professional-profile',
+          'patch /v1/search/professional-profile/agency/{id}',
+        ].includes(operationId)
+      ) {
+        const profile: SchemaObject = {
+          type: 'object',
+          required: ['id', 'name', 'published', 'visible', 'regionCodes'],
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            name: { type: 'string' },
+            regionCodes: { type: 'array', items: { type: 'string' } },
+            published: {
+              type: 'boolean',
+              description:
+                'Saved preference to show the profile in the directory',
+            },
+            visible: {
+              type: 'boolean',
+              description:
+                'Current guest visibility after eligibility and region checks',
+            },
+          },
+        };
+        operation.responses['200'] = {
+          description: 'Profile settings and current guest visibility',
+          content: {
+            'application/json': {
+              schema: operationId.startsWith('get ')
+                ? {
+                    type: 'object',
+                    required: ['profile'],
+                    properties: { profile: { ...profile, nullable: true } },
+                  }
+                : profile,
+            },
+          },
+        };
+      }
       if (operationId === 'get /v1/search/professionals/{id}') {
         operation.parameters = [
           ...(operation.parameters ?? []),

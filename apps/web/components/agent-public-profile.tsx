@@ -8,6 +8,7 @@ type Profile = {
   name: string;
   regionCodes: string[];
   published: boolean;
+  visible: boolean;
 };
 
 export default function AgentPublicProfile({
@@ -106,11 +107,16 @@ export default function AgentPublicProfile({
           <button type="submit" disabled={saving}>
             Сохранить профиль
           </button>
-          {profile?.published && (
-            <Link href={'/professionals/' + profile.id}>
-              Открыть публичный профиль
-            </Link>
-          )}
+          {profile?.published &&
+            (profile.visible ? (
+              <Link href={'/professionals/' + profile.id}>
+                Открыть публичный профиль
+              </Link>
+            ) : (
+              <p>
+                Профиль пока недоступен в каталоге. Настройка показа сохранена.
+              </p>
+            ))}
         </form>
       )}
       <p role="status">{status}</p>
