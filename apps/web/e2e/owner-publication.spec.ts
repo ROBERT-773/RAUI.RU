@@ -4902,17 +4902,24 @@ async function prepareLongRentalPreview(
   await expect(priceField).toHaveValue(
     price.replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
   );
-  await draft
-    .getByRole('button', { name: 'Платит арендатор', exact: true })
-    .click();
+  const payer = draft.getByRole('button', {
+    name: 'Платит арендатор',
+    exact: true,
+  });
+  // Keep the first click after Tab on the payer, before choosing utilities.
+  await payer.click();
+  await expect(payer).toHaveAttribute('aria-pressed', 'true');
   for (const [label, value] of apartmentRentals.long_rent.fields) {
-    await draft.getByLabel(label, { exact: true }).fill(value);
+    const field = draft.getByLabel(label, { exact: true });
+    await expect(field).toBeVisible();
+    await field.fill(value);
   }
   const fullBill = draft.getByRole('button', {
     name: 'Арендатор оплачивает всю квитанцию',
     exact: true,
   });
   await fullBill.click();
+  await expect(fullBill).toHaveAttribute('aria-pressed', 'true');
   const [priceSaved] = await Promise.all([
     page.waitForResponse(
       (response) => endpoint(response, 'PATCH', listingPath),
@@ -4926,6 +4933,7 @@ async function prepareLongRentalPreview(
     terms: {
       deposit: 25000,
       commission: 35,
+      commissionPayer: 'tenant',
       utilitiesIncluded: false,
       utilitiesFullBill: true,
     },

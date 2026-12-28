@@ -3,7 +3,14 @@ import { RussianRuble, FileText } from 'lucide-react';
 import { RequiredCard } from './listing-field-card';
 import type { FieldIssues } from '../lib/listing-form-validation';
 import styles from './listing-checklist.module.css';
-import { useId, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { descriptionError } from '@raui/config/listing-text';
 import ListingDescriptionField from './listing-description-field';
 import ListingMeasureInput from './listing-measure-input';
@@ -94,6 +101,38 @@ export default function ListingOfferFields({
       ? undefined
       : issues.price;
   const termValidation = useEditorValidation();
+  const termPress = useRef<{
+    controller: AbortController;
+    field: string;
+  } | null>(null);
+  useEffect(() => () => termPress.current?.controller.abort(), []);
+
+  // Blur runs between mousedown and click. A validation hint above the pressed
+  // button must not move that button away from the pointer before mouseup.
+  function startTermPress(event: MouseEvent<HTMLElement>) {
+    if (
+      event.button !== 0 ||
+      !(event.target instanceof Element) ||
+      !event.target.closest('button')
+    )
+      return;
+    termPress.current?.controller.abort();
+    const controller = new AbortController();
+    const press = { controller, field: '' };
+    termPress.current = press;
+    const finish = () => {
+      controller.abort();
+      termPress.current = null;
+      if (press.field)
+        window.setTimeout(() => termValidation.touch(press.field), 0);
+    };
+    window.addEventListener('mouseup', finish, {
+      capture: true,
+      signal: controller.signal,
+    });
+    window.addEventListener('blur', finish, { signal: controller.signal });
+  }
+
   const termIssues = { ...issues };
   if (section === 'price' && !attempted) {
     for (const key of [
@@ -202,8 +241,16 @@ export default function ListingOfferFields({
         <section
           aria-labelledby={hintId + '-price-heading'}
           data-listing-section="price"
+          onMouseDownCapture={section === 'price' ? startTermPress : undefined}
           onBlurCapture={
-            section === 'price' ? termValidation.onBlurCapture : undefined
+            section === 'price'
+              ? (event) => {
+                  if (termPress.current)
+                    termPress.current.field =
+                      event.target.getAttribute('name') ?? '';
+                  else termValidation.onBlurCapture(event);
+                }
+              : undefined
           }
           tabIndex={-1}
           className={`${styles.target} ${styles.editorSection}`}
