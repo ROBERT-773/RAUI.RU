@@ -120,6 +120,9 @@ export class RegionCatalogue {
       throw invalid();
     }
   }
+  codes() {
+    return Array.from(this.regions.keys());
+  }
   list() {
     return structuredClone(
       Array.from(this.regions.values()).map((region) => ({

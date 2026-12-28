@@ -108,14 +108,15 @@ test(
       for (let i = 0; i < n; i++) offers.push(await offer(actor, 'published'));
       return offers;
     }
-    async function snapshot(actor: Account, n: number) {
+    async function snapshot(actor: Account, n: number, monthlyRemaining = 3) {
       const response = await call('/account/publication-quota', actor);
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), {
         applies: true,
         limit: 1,
         publishedObjects: n,
-        remaining: Math.max(0, 1 - n),
+        remaining: Math.max(0, Math.min(1 - n, monthlyRemaining)),
+        monthlyRemaining,
       });
     }
     const admin = await account('admin');
@@ -180,7 +181,7 @@ test(
         if ((rows.rowCount ?? 0) >= minimum) return;
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
-      assert.fail('Expected approval to wait for the held seller row lock');
+      assert.fail('Expected the request to wait for the seller row lock');
     }
     try {
       await t.test(
@@ -222,6 +223,7 @@ test(
               limit: null,
               publishedObjects: null,
               remaining: null,
+              monthlyRemaining: null,
             });
           }
         },
@@ -234,10 +236,10 @@ test(
             seventh = await offer(owner);
           assert.equal((await approve(sixth)).status, 201);
           await denied(seventh);
-          await snapshot(owner, 1);
+          await snapshot(owner, 1, 2);
           await pause(owner, sixth);
           assert.equal((await approve(seventh)).status, 201);
-          await snapshot(owner, 1);
+          await snapshot(owner, 1, 1);
         },
       );
       await t.test(
@@ -251,7 +253,7 @@ test(
           await denied(await offer(owner));
           await pause(owner, previous[1]!);
           assert.equal((await approve(await offer(owner))).status, 201);
-          await snapshot(owner, 1);
+          await snapshot(owner, 1, 2);
         },
       );
       await t.test(
@@ -285,7 +287,7 @@ test(
                 responses.map((r) => r.status).sort(),
                 [201, 409],
               );
-              await snapshot(owner, 1);
+              await snapshot(owner, 1, 2);
               const losing = responses[0]!.status === 409 ? first : second;
               assert.deepEqual(await state(losing), {
                 status: 'moderation',
@@ -561,10 +563,10 @@ test(
           const pending = await offer(second, 'moderation', shared!.property);
           assert.equal((await approve(pending)).status, 201);
           await snapshot(first, 1);
-          await snapshot(second, 1);
+          await snapshot(second, 1, 2);
           await pause(first, shared!);
           await snapshot(first, 0);
-          await snapshot(second, 1);
+          await snapshot(second, 1, 2);
         },
       );
       await t.test(
@@ -593,19 +595,26 @@ test(
         },
       );
       await t.test(
-        'HTTP draft creation and moderation submission remain available at full capacity',
+        'HTTP creation respects active capacity while existing drafts can still be submitted',
         async () => {
           const owner = await account();
-          await seed(owner, 1);
           const propertyFixture = await offer(owner, 'draft');
-          const response = await call('/listings', owner, 'POST', {
+          const body = {
             propertyId: propertyFixture.property,
             dealType: 'sale',
             title: 'Draft at full capacity',
             description: 'Publication quota test offer',
             price: 1000000,
-          });
+          };
+          const response = await call('/listings', owner, 'POST', body);
           assert.equal(response.status, 201);
+          await seed(owner, 1);
+          const blocked = await call('/listings', owner, 'POST', body);
+          assert.equal(blocked.status, 409);
+          assert.equal(
+            ((await blocked.json()) as { code: string }).code,
+            'OWNER_PUBLICATION_QUOTA_EXCEEDED',
+          );
           const draft = (await response.json()) as {
             id: string;
             status: string;
@@ -646,6 +655,45 @@ test(
         },
       );
       await t.test(
+        'creation reads the committed publication after waiting for the seller lock',
+        async () => {
+          const owner = await account();
+          const item = await offer(owner, 'paused');
+          const holder = await pool.connect();
+          try {
+            await holder.query('BEGIN');
+            await holder.query(
+              'SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE',
+              [owner.id],
+            );
+            await holder.query(
+              "UPDATE listings SET status='published',published_at=now() WHERE id=$1",
+              [item.listing],
+            );
+            const result = call('/listings', owner, 'POST', {
+              propertyId: item.property,
+              dealType: 'sale',
+            });
+            await blocked(holder);
+            await holder.query('COMMIT');
+            const response = await result;
+            assert.equal(response.status, 409);
+            assert.equal(
+              ((await response.json()) as { code: string }).code,
+              'OWNER_PUBLICATION_QUOTA_EXCEEDED',
+            );
+            const { rows } = await pool.query(
+              'SELECT id FROM listings WHERE seller_id=$1',
+              [owner.id],
+            );
+            assert.deepEqual(rows, [{ id: item.listing }]);
+          } finally {
+            await holder.query('ROLLBACK');
+            holder.release();
+          }
+        },
+      );
+      await t.test(
         'three real publications exhaust monthly limit even after pause; replay consumes no extra',
         async () => {
           const owner = await account();
@@ -656,7 +704,7 @@ test(
             await pause(owner, item);
             assert.equal((await approve(item, key)).status, 201);
           }
-          await snapshot(owner, 0);
+          await snapshot(owner, 0, 0);
           const fourth = await offer(owner),
             before = await state(fourth);
           const response = await approve(fourth);
@@ -814,6 +862,7 @@ test(
             limit: null,
             publishedObjects: null,
             remaining: null,
+            monthlyRemaining: null,
           });
           await pool.query(
             "UPDATE users SET registration_approval_state='rejected' WHERE id=$1",

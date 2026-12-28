@@ -715,6 +715,8 @@ test('owner quota OpenAPI distinguishes owner capacity from nonowner null fields
     info: { title: 'fixture', version: '1' },
     paths: {
       '/v1/account/publication-quota': { get: { responses: {} } },
+      '/v1/properties': { post: { responses: {} } },
+      '/v1/listings': { post: { responses: {} } },
       '/v1/admin/moderation/{id}/decision': { post: { responses: {} } },
     },
   };
@@ -733,16 +735,47 @@ test('owner quota OpenAPI distinguishes owner capacity from nonowner null fields
       'limit',
       'publishedObjects',
       'remaining',
+      'monthlyRemaining',
     ]);
   }
   assert.deepEqual(read.security, [{ bearer: [] }, { cookie: [] }]);
-  const decision = document.paths['/v1/admin/moderation/{id}/decision']!.post!;
-  const conflict = decision.responses!['409'];
-  assert.ok(conflict && 'content' in conflict);
-  assert.match(
-    JSON.stringify(conflict.content),
-    /OWNER_PUBLICATION_QUOTA_EXCEEDED/,
-  );
+  for (const path of [
+    '/v1/admin/moderation/{id}/decision',
+    '/v1/properties',
+    '/v1/listings',
+  ]) {
+    const conflict = document.paths[path]!.post!.responses!['409'];
+    assert.ok(conflict && 'content' in conflict);
+    for (const code of [
+      'OWNER_PUBLICATION_QUOTA_EXCEEDED',
+      'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
+    ]) {
+      assert.ok(JSON.stringify(conflict.content).includes(code));
+    }
+  }
+});
+test('OpenAPI exposes public regional filters and paginated profile with avatar', () => {
+  const document: OpenAPIObject = {
+    openapi: '3.0.0',
+    info: { title: 'fixture', version: '1' },
+    paths: {
+      '/v1/search/professionals/{id}': { get: { responses: {} } },
+      '/v1/regions': { get: { responses: {} } },
+      '/v1/regions/{code}/filters': { get: { responses: {} } },
+    },
+  };
+  enrichOpenApi(document);
+  for (const path of Object.values(document.paths))
+    assert.deepEqual(path!.get!.security, []);
+  const profile = document.paths['/v1/search/professionals/{id}']!.get!;
+  for (const key of [
+    'avatarUrl',
+    'listingCountsByRegion',
+    'listingPageCount',
+    'regionCode',
+    'page',
+  ])
+    assert.ok(JSON.stringify(profile).includes(key));
 });
 
 test('organization membership OpenAPI documents irreversible partner revocation', () => {

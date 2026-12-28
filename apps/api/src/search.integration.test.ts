@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Operations } from './modules/operations/operations';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { Pool } from 'pg';
 import { AppModule } from './app.module';
@@ -242,6 +242,277 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         );
         while (await search.sync()) {
           /* restore fixture */
+        }
+      },
+    );
+    for (const kind of ['agent', 'agency'] as const) {
+      await t.test(
+        `public ${kind} card follows publication and live owner eligibility`,
+        async () => {
+          const user = randomUUID(),
+            organization = randomUUID();
+          const bearer = randomBytes(32).toString('base64url');
+          secrets.set(user, bearer);
+          await pool.query(
+            "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,'fixture-only','Private owner',$3,now(),now())",
+            [user, user + '@example.test', kind],
+          );
+          await pool.query(
+            "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
+            [user, hash(bearer), hash(randomUUID())],
+          );
+          if (kind === 'agency') {
+            await pool.query(
+              "INSERT INTO organizations(id,name,kind,created_by) VALUES($1,'Private agency','agency',$2)",
+              [organization, user],
+            );
+            await pool.query(
+              "INSERT INTO memberships(organization_id,user_id,role) VALUES($1,$2,'owner')",
+              [organization, user],
+            );
+          }
+          const settings =
+            'search/professional-profile' +
+            (kind === 'agency' ? '/agency/' + organization : '');
+          const save = (published: boolean) =>
+            call(
+              settings,
+              'PATCH',
+              { name: 'Публичное имя', regionCodes: ['moscow'], published },
+              user,
+            );
+          const draft = await save(false);
+          assert.equal(draft.status, 200);
+          const id = draft.data.id as string;
+          const lookup = (value = id) =>
+            call('search/professionals/' + value, 'GET');
+          const directory = async () => {
+            const result = await call(
+              'search/professionals?regionCode=moscow&kind=' + kind,
+              'GET',
+            );
+            assert.equal(result.status, 200);
+            return result.data.items;
+          };
+          const missing = await lookup(randomUUID());
+          const hidden = async () => {
+            assert.deepEqual(await lookup(), missing);
+            assert.deepEqual(await directory(), []);
+          };
+          assert.equal(missing.status, 404);
+          assert.equal((await lookup('invalid')).status, 404);
+          await hidden();
+          const published = await save(true);
+          assert.equal(published.status, 200);
+          assert.equal(published.data.id, id);
+          const card = await lookup();
+          assert.equal(card.status, 200);
+          assert.deepEqual(card.data, {
+            id,
+            kind,
+            name: 'Публичное имя',
+            regionCodes: ['moscow'],
+            avatarUrl: '/professionals/' + id + '/avatar',
+            listings: [],
+            listingCount: 0,
+            listingPageCount: 0,
+            listingCountsByRegion: {},
+          });
+          const summary = { id, kind, name: 'Публичное имя' };
+          assert.deepEqual(await directory(), [summary]);
+          const linked = async () => {
+            const result = await call('listings/' + first + '/public', 'GET');
+            assert.equal(result.status, 200);
+            return result.data.professionals;
+          };
+          // A visible listing must not reveal a hidden professional.
+          await pool.query(
+            'UPDATE listings SET seller_id=$1,organization_id=$2 WHERE id=$3',
+            [user, kind === 'agency' ? organization : null, first],
+          );
+          try {
+            assert.deepEqual(await linked(), [summary]);
+            const details = await lookup(id + '?regionCode=moscow&page=1');
+            assert.equal(details.status, 200);
+            assert.equal(details.data.listingCount, 1);
+            assert.equal(details.data.listingPageCount, 1);
+            assert.deepEqual(details.data.listingCountsByRegion, { moscow: 1 });
+            assert.deepEqual(
+              (details.data.listings as { id: string }[]).map((l) => l.id),
+              [first],
+            );
+            const elsewhere = await lookup(id + '?regionCode=moscow_oblast');
+            assert.equal(elsewhere.data.listingCount, 1);
+            assert.equal(elsewhere.data.listingPageCount, 0);
+            assert.deepEqual(elsewhere.data.listings, []);
+            await pool.query(
+              "UPDATE public_professional_regions SET region_code='retired_region' WHERE profile_id=$1",
+              [id],
+            );
+            await hidden();
+            assert.deepEqual(await linked(), []);
+            assert.equal((await save(true)).status, 200);
+            assert.deepEqual(await linked(), [summary]);
+            assert.equal((await save(false)).status, 200);
+            await hidden();
+            assert.deepEqual(await linked(), []);
+            assert.equal((await save(true)).status, 200);
+          } finally {
+            await pool.query(
+              'UPDATE listings SET seller_id=$1,organization_id=NULL WHERE id=$2',
+              [seller, first],
+            );
+          }
+          for (const change of [
+            "registration_approval_state='pending'",
+            "registration_approval_state='rejected'",
+            'email_verified_at=NULL',
+            'phone_verified_at=NULL',
+            'active=false',
+          ]) {
+            await pool.query('UPDATE users SET ' + change + ' WHERE id=$1', [
+              user,
+            ]);
+            await hidden();
+            await pool.query(
+              "UPDATE users SET registration_approval_state='approved',email_verified_at=now(),phone_verified_at=now(),active=true WHERE id=$1",
+              [user],
+            );
+          }
+          if (kind === 'agency') {
+            await pool.query(
+              'UPDATE organizations SET active=false WHERE id=$1',
+              [organization],
+            );
+            await hidden();
+            await pool.query(
+              'UPDATE organizations SET active=true WHERE id=$1',
+              [organization],
+            );
+            await pool.query(
+              'UPDATE memberships SET active=false WHERE organization_id=$1',
+              [organization],
+            );
+            await hidden();
+            await pool.query(
+              "UPDATE memberships SET active=true,role='admin' WHERE organization_id=$1",
+              [organization],
+            );
+            await hidden();
+            await pool.query(
+              "UPDATE memberships SET role='owner' WHERE organization_id=$1",
+              [organization],
+            );
+          }
+          assert.deepEqual(await lookup(), card);
+          assert.equal((await save(false)).status, 200);
+          await hidden();
+        },
+      );
+    }
+    await t.test(
+      'regional search combines house rental terms and commercial filters with live indexed data',
+      async () => {
+        const change = async (
+          id: string,
+          category: string,
+          attributes: object,
+          deal: string,
+          terms: object,
+        ) => {
+          await pool.query(
+            'UPDATE properties p SET category_code=$2,attributes=$3 FROM listings l WHERE l.id=$1 AND l.property_id=p.id',
+            [id, category, attributes],
+          );
+          await pool.query(
+            'UPDATE listings SET deal_type=$2,terms=$3 WHERE id=$1',
+            [id, deal, terms],
+          );
+        };
+        const lookup = async (regionCode: string, filters: object) => {
+          const response = await call('search', 'POST', {
+            regionCode,
+            ...filters,
+          });
+          assert.equal(response.status, 201);
+          return (response.data.items as { id: string }[]).map((l) => l.id);
+        };
+        try {
+          await change(
+            first,
+            'commercial',
+            {
+              area: 65,
+              commercial_property_type: 'Офис',
+              separate_entrance: true,
+            },
+            'long_rent',
+            { deposit: 0, commission: 20, utilitiesIncluded: false },
+          );
+          await change(
+            second,
+            'house',
+            { area: 100, highway: 'М-4', highway_distance: 8 },
+            'short_rent',
+            {
+              guestCapacity: 4,
+              availableFrom: '2027-01-01',
+              availableUntil: '2027-01-31',
+              minimumNights: 2,
+            },
+          );
+          while (await search.sync()) {
+            /* Index both sets of terms. */
+          }
+          const office = {
+            category: 'commercial',
+            dealType: 'long_rent',
+            attributes: {
+              commercial_property_type: 'Офис',
+              separate_entrance: true,
+              rent_deposit: { max: 0 },
+              rent_commission: { max: 20 },
+              utilities_included: false,
+            },
+          };
+          const house = {
+            category: 'house',
+            dealType: 'short_rent',
+            attributes: {
+              highway: 'М-4',
+              highway_distance: { max: 8 },
+              guest_capacity: { min: 4 },
+              rental_available_from: { max: 20270105 },
+              rental_available_until: { min: 20270107 },
+              rental_minimum_nights: { max: 2 },
+            },
+          };
+          assert.deepEqual(await lookup('moscow', office), [first]);
+          assert.deepEqual(await lookup('moscow_oblast', office), []);
+          assert.deepEqual(await lookup('moscow_oblast', house), [second]);
+          assert.deepEqual(await lookup('moscow', house), []);
+          assert.deepEqual(
+            await lookup('moscow_oblast', {
+              ...house,
+              attributes: { ...house.attributes, guest_capacity: { min: 5 } },
+            }),
+            [],
+          );
+        } finally {
+          for (const [id, rooms] of [
+            [first, 2],
+            [second, 3],
+          ] as const)
+            await change(
+              id,
+              'apartment',
+              { area: 50, rooms, elevator: true },
+              'sale',
+              {},
+            );
+          while (await search.sync()) {
+            /* Restore the apartment fixtures. */
+          }
         }
       },
     );

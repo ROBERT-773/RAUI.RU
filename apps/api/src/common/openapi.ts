@@ -271,6 +271,8 @@ get /v1/search/sitemap
 get /v1/search/sitemap/partitions
 get /v1/search/locations
 get /v1/search/recent
+get /v1/regions
+get /v1/regions/{code}/filters
 get /v1/search/region-counts
 get /v1/search/professionals
 get /v1/search/professionals/{id}
@@ -731,9 +733,15 @@ export function enrichOpenApi(document: OpenAPIObject) {
         operation.description =
           'Organization owner/admin membership management. Deactivation preserves the stored role, removes organization access and permanently revokes active partner clients created by that member. Reactivation does not restore prior credentials; reactivation or any role change revokes legacy active clients. Create a new partner client explicitly after the membership change.';
       if (operationId === 'get /v1/account/publication-quota') {
-        const required = ['applies', 'limit', 'publishedObjects', 'remaining'];
+        const required = [
+          'applies',
+          'limit',
+          'publishedObjects',
+          'remaining',
+          'monthlyRemaining',
+        ];
         operation.description =
-          'Own-account informational capacity. Owners may have one published listing across all sources; drafts and nonpublic offers consume no active slot. Each transition into publication counts toward three publications per Moscow calendar month. Existing over-limit publications are preserved. This snapshot does not reserve publication capacity.';
+          'Current capacity for a new listing after both limits. Owners may have one published listing across all sources; drafts and nonpublic offers consume no active slot. Each transition into publication counts toward three publications per Moscow calendar month. Existing over-limit publications are preserved. This snapshot does not reserve publication capacity.';
         operation.responses['200'] = {
           description:
             'Current owner capacity, or null quota fields for other roles',
@@ -749,7 +757,19 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       applies: { type: 'boolean', enum: [true] },
                       limit: { type: 'integer', enum: [1] },
                       publishedObjects: { type: 'integer', minimum: 0 },
-                      remaining: { type: 'integer', minimum: 0, maximum: 1 },
+                      remaining: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 1,
+                        description: 'Available now after applying both limits',
+                      },
+                      monthlyRemaining: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 3,
+                        description:
+                          'Publications left this month in Europe/Moscow, regardless of active listings',
+                      },
                     },
                   },
                   {
@@ -769,6 +789,11 @@ export function enrichOpenApi(document: OpenAPIObject) {
                         nullable: true,
                         enum: [null],
                       },
+                      monthlyRemaining: {
+                        type: 'integer',
+                        nullable: true,
+                        enum: [null],
+                      },
                     },
                   },
                 ],
@@ -777,10 +802,18 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
-      if (operationId === 'post /v1/admin/moderation/{id}/decision') {
+      if (
+        [
+          'post /v1/admin/moderation/{id}/decision',
+          'post /v1/properties',
+          'post /v1/listings',
+        ].includes(operationId)
+      ) {
         operation.responses['409'] = {
           description:
-            'Stale case/version or owner publication quota exceeded. A quota denial leaves the current case pending; staff may retry after capacity is released.',
+            operationId === 'post /v1/admin/moderation/{id}/decision'
+              ? 'Stale case/version or owner publication quota exceeded. A quota denial leaves the current case pending. Staff may retry after capacity is released.'
+              : 'Conflict or owner publication limit reached. No record is created on denial. Pausing does not replenish the Moscow calendar month quota.',
           content: {
             'application/json': {
               schema: {
@@ -791,7 +824,10 @@ export function enrichOpenApi(document: OpenAPIObject) {
                   message: { type: 'string' },
                   code: {
                     type: 'string',
-                    enum: ['OWNER_PUBLICATION_QUOTA_EXCEEDED'],
+                    enum: [
+                      'OWNER_PUBLICATION_QUOTA_EXCEEDED',
+                      'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
+                    ],
                   },
                   error: { type: 'string' },
                 },
@@ -1075,6 +1111,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                   'name',
                   'kind',
                   'regionCodes',
+                  'avatarUrl',
                   'listings',
                   'listingCount',
                   'listingPageCount',
@@ -1084,6 +1121,7 @@ export function enrichOpenApi(document: OpenAPIObject) {
                   id: { type: 'string', format: 'uuid' },
                   name: { type: 'string' },
                   kind: { type: 'string', enum: ['agent', 'agency'] },
+                  avatarUrl: { type: 'string' },
                   regionCodes: { type: 'array', items: { type: 'string' } },
                   listingCount: { type: 'integer', minimum: 0 },
                   listingPageCount: { type: 'integer', minimum: 0 },

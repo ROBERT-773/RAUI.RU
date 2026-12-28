@@ -82,13 +82,18 @@ for (const delayed of [false, true]) {
       'fetch',
       vi.fn(async (url: string) => {
         let value: unknown = { items: [], cursor: null };
-        if (url.endsWith('/auth/me')) value = { display_name: 'Identity A' };
+        if (url.endsWith('/auth/me'))
+          value = {
+            id: 'internal-a',
+            public_id: '814',
+            display_name: 'Identity A',
+          };
         else if (url.endsWith('/auth/logout')) identity = '';
         else if (url.endsWith('/auth/login')) {
           identity = 'B';
           value = {
             csrfToken: 'synthetic-csrf-B',
-            user: { display_name: 'Identity B' },
+            user: { id: 'internal-b', display_name: 'Identity B' },
           };
         } else if (url.endsWith('/account/threads') && identity === 'A') {
           value = {
@@ -116,6 +121,7 @@ for (const delayed of [false, true]) {
     );
     render(<Account />);
     await screen.findByText('Identity A');
+    expect(screen.getByText('ID: 814')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Сообщения' }));
     fireEvent.click(
       await screen.findByRole('button', {
@@ -135,6 +141,8 @@ for (const delayed of [false, true]) {
     fireEvent.click(screen.getByRole('button', { name: 'Показать пароль' }));
     fireEvent.click(screen.getByRole('button', { name: 'Войти' }));
     await screen.findByText('Identity B');
+    expect(screen.queryByText(/^ID:/)).toBeNull();
+    expect(screen.queryByText(/internal-b/)).toBeNull();
     if (delayed)
       await act(async () => {
         release!();

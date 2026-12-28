@@ -1235,6 +1235,7 @@ function quotaSetup(count = 0, role = 'owner') {
         applies: role === 'owner',
         limit: role === 'owner' ? 1 : null,
         publishedObjects: role === 'owner' ? count : null,
+        monthlyRemaining: role === 'owner' ? 2 : null,
         remaining: role === 'owner' ? Math.max(0, 1 - count) : null,
       };
     return base(path, method, body, options);
@@ -1245,13 +1246,19 @@ test.each([
   [1, 0],
   [7, 0],
 ])(
-  'quota shows authoritative %i objects and %i remaining while draft creation stays available',
+  'quota shows %i active objects and offers a free spot only when %i remains',
   async (count, remaining) => {
     quotaSetup(count);
     render(<OwnerListings />);
     await screen.findByText(
-      `Активных объявлений: ${count} из 1. Свободных мест: ${remaining}.`,
+      `Активных объявлений: ${count} из 1.${remaining ? ' Свободных мест: 1.' : ''}`,
     );
+    if (!remaining) {
+      expect(screen.queryByText(/Свободных мест/)).toBeNull();
+      expect(
+        screen.getByText(/Приостановите действующее объявление/),
+      ).toBeTruthy();
+    }
     expect(screen.getByText('Создание объекта')).toBeTruthy();
     expect(
       vi
@@ -1319,7 +1326,7 @@ test('late quota response after unmount never appears in another account', async
 test('full quota keeps draft editing, media and moderation submission enabled', async () => {
   quotaSetup(1);
   render(<OwnerListings />);
-  await screen.findByText('Активных объявлений: 1 из 1. Свободных мест: 0.');
+  await screen.findByText('Активных объявлений: 1 из 1.');
   fireEvent.click(await screen.findByRole('button', { name: listing.title }));
   expect(
     (
@@ -1358,7 +1365,7 @@ test.each([false, true])(
       return base(path, method, body, options);
     });
     render(<OwnerListings />);
-    await screen.findByText('Активных объявлений: 1 из 1. Свободных мест: 0.');
+    await screen.findByText('Активных объявлений: 1 из 1.');
     fireEvent.click(screen.getByRole('button', { name: listing.title }));
     fireEvent.click(
       await screen.findByRole('button', { name: 'Приостановить' }),
@@ -1386,9 +1393,7 @@ test.each([false, true])(
     expect(monthlyHelp.textContent).toMatch(
       /Календарный месяц\s+считается по московскому времени/,
     );
-    expect(
-      screen.getByText('Активных объявлений: 1 из 1. Свободных мест: 0.'),
-    ).toBeTruthy();
+    expect(screen.getByText('Активных объявлений: 1 из 1.')).toBeTruthy();
     expect(
       vi
         .mocked(api)

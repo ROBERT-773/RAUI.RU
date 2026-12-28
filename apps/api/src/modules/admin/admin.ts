@@ -362,7 +362,7 @@ export class Administration {
             ? await this.quotas.lockSeller(sql, reference.seller_id)
             : undefined;
         await sql.query('SELECT id FROM properties WHERE id=$1 FOR UPDATE', [
-          reference!.property_id,
+          reference.property_id,
         ]);
         const [listing] = await this.db.rows<Listing>(
           'SELECT * FROM listings WHERE id=$1 FOR UPDATE',
@@ -379,19 +379,19 @@ export class Administration {
           !listing ||
           listing.seller_id !== reference.seller_id ||
           listing.property_id !== reference.property_id ||
-          current!.state !== 'pending' ||
-          listing!.status !== 'moderation' ||
-          listing!.version !== pending.listing_version
+          current.state !== 'pending' ||
+          listing.status !== 'moderation' ||
+          listing.version !== pending.listing_version
         )
           throw new ConflictException('Stale moderation case');
-        if (listing!.seller_id === actor.id)
+        if (listing.seller_id === actor.id)
           throw new ForbiddenException('Cannot moderate own listing');
         let decisionAt: Date | undefined;
         // Eligibility is checked against the original seller, not reviewer privileges.
-        if (input.decision === 'approve') {
-          const sellerActor: Actor = { ...publicationSeller!, session_id: '' };
-          await this.listings.validate(sql, listing!, sellerActor);
-          await this.trust.checkPublication(sql, listing!.id);
+        if (publicationSeller) {
+          const sellerActor: Actor = { ...publicationSeller, session_id: '' };
+          await this.listings.validate(sql, listing, sellerActor);
+          await this.trust.checkPublication(sql, listing.id);
           const [decisionClock] = await this.db.rows<{ decision_at: Date }>(
             'SELECT clock_timestamp() AS decision_at',
             [],
@@ -400,21 +400,21 @@ export class Administration {
           decisionAt = decisionClock!.decision_at;
           await this.quotas.assertCapacity(
             sql,
-            publicationSeller!,
-            listing!.id,
+            publicationSeller,
+            listing.id,
             decisionAt,
           );
         } else {
           const [sellerActor] = await this.db.rows<Actor>(
             'SELECT id,role,email_verified_at,phone_verified_at,registration_approval_state FROM users WHERE id=$1 AND active',
-            [listing!.seller_id],
+            [listing.seller_id],
             sql,
           );
           if (!sellerActor) throw new ConflictException('Seller inactive');
         }
         const lastPublicPrice =
           input.decision === 'approve'
-            ? await readLastPublicPriceSnapshot(sql, listing!.id)
+            ? await readLastPublicPriceSnapshot(sql, listing.id)
             : null;
         const status = input.decision === 'approve' ? 'published' : 'rejected';
         await sql.query(
@@ -428,19 +428,19 @@ export class Administration {
         );
         await sql.query(
           "UPDATE listings SET status=$2,version=version+1,published_at=CASE WHEN $2='published' THEN $3::timestamptz ELSE published_at END,updated_at=now() WHERE id=$1",
-          [listing!.id, status, decisionAt ?? null],
+          [listing.id, status, decisionAt ?? null],
         );
         const publicPriceSnapshot =
           input.decision === 'approve'
             ? await this.listings.publicPriceSnapshot(
-                listing!.id,
+                listing.id,
                 sql,
                 decisionAt!,
               )
             : null;
         if (publicPriceSnapshot) {
           await enqueueImmediateListingNotifications(sql, {
-            listingId: listing!.id,
+            listingId: listing.id,
             version: publicPriceSnapshot.listingVersion,
             publicBefore: false,
             publicAfter: true,
@@ -452,9 +452,9 @@ export class Administration {
         await this.audit.history(
           sql,
           actor.id,
-          listing!.id,
+          listing.id,
           'moderation.decided',
-          { status: listing!.status },
+          { status: listing.status },
           {
             status,
             caseId: id,
@@ -463,7 +463,7 @@ export class Administration {
           },
           decisionAt,
         );
-        return { listingId: listing!.id, status };
+        return { listingId: listing.id, status };
       },
       async (sql) => {
         authorizedSellerId = await this.authorizeDecision(

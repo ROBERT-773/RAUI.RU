@@ -1,14 +1,66 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendFetch } from '../../../lib/backend';
+const isUuid = (value: string | undefined) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    value ?? '',
+  );
+
+function allowsAccount(path: string[], method: string) {
+  const [, , resource, value, action] = path;
+  const readOrCreate = method === 'GET' || method === 'POST';
+  switch (resource) {
+    case 'publication-quota':
+      return path.length === 3 && method === 'GET';
+    case 'preferences':
+      return path.length === 3 && (method === 'GET' || method === 'PATCH');
+    case 'collections':
+      return (
+        ['favorite', 'compare', 'recent'].includes(value ?? '') &&
+        ((path.length === 4 && readOrCreate) ||
+          (path.length === 5 && isUuid(action) && method === 'DELETE'))
+      );
+    case 'saved-searches':
+      return (
+        (path.length === 3 && readOrCreate) ||
+        (path.length === 4 &&
+          isUuid(value) &&
+          (method === 'PATCH' || method === 'DELETE'))
+      );
+    case 'inquiries':
+      return path.length === 4 && isUuid(value) && method === 'POST';
+    case 'threads':
+      return (
+        (path.length === 3 && method === 'GET') ||
+        (path.length === 5 &&
+          isUuid(value) &&
+          action === 'messages' &&
+          readOrCreate)
+      );
+    case 'notifications':
+      return (
+        (path.length === 3 && method === 'GET') ||
+        (path.length === 5 &&
+          /^[1-9][0-9]{0,18}$/.test(value ?? '') &&
+          action === 'read' &&
+          method === 'POST')
+      );
+    case 'listing-subscriptions':
+      return (
+        (path.length === 3 && method === 'GET') ||
+        (isUuid(value) &&
+          method === 'POST' &&
+          (path.length === 4 || (path.length === 5 && action === 'disable')))
+      );
+    default:
+      return false;
+  }
+}
+
 async function proxy(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ) {
   const { path } = await context.params;
-  const isUuid = (value: string | undefined) =>
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      value ?? '',
-    );
   const phoneOtpPrefix =
     path.slice(0, 4).join('/') === 'v1/auth/verification/phone';
   const phoneOtpOperation =
@@ -50,6 +102,36 @@ async function proxy(
       (path.length === 3 &&
         isUuid(path[2]) &&
         ['GET', 'PATCH'].includes(request.method)));
+  const regionsRoute =
+    path[1] === 'regions' &&
+    request.method === 'GET' &&
+    (path.length === 2 ||
+      (path.length === 4 &&
+        /^[a-z][a-z0-9_]{0,49}$/.test(path[2] ?? '') &&
+        path[3] === 'filters'));
+  const accountRoute =
+    path[1] === 'account' && allowsAccount(path, request.method);
+  const searchRoute =
+    path[1] === 'search' &&
+    ((request.method === 'POST' &&
+      (path.length === 2 ||
+        (path.length === 3 && ['map', 'selection'].includes(path[2] ?? '')))) ||
+      (request.method === 'GET' &&
+        ((path.length === 3 &&
+          [
+            'sitemap',
+            'region-counts',
+            'professionals',
+            'recent',
+            'locations',
+          ].includes(path[2] ?? '')) ||
+          (path.length === 4 &&
+            ((path[2] === 'sitemap' && path[3] === 'partitions') ||
+              (path[2] === 'professionals' && isUuid(path[3])))))) ||
+      (path[2] === 'professional-profile' &&
+        ['GET', 'PATCH'].includes(request.method) &&
+        (path.length === 3 ||
+          (path.length === 5 && path[3] === 'agency' && isUuid(path[4])))));
   const moderationRoute =
     path[1] === 'admin' &&
     path[2] === 'moderation' &&
@@ -87,20 +169,15 @@ async function proxy(
     path[0] !== 'v1' ||
     (!staffPermissionsRoute &&
       !registrationRoute &&
+      !accountRoute &&
+      !regionsRoute &&
+      !searchRoute &&
       !propertyRoute &&
       !ownOrganizationsRoute &&
       !moderationRoute &&
-      ![
-        'auth',
-        'search',
-        'listings',
-        'account',
-        'media',
-        'geo',
-        'regions',
-        'catalog',
-        'categories',
-      ].includes(path[1] ?? '')) ||
+      !['auth', 'listings', 'media', 'geo', 'catalog', 'categories'].includes(
+        path[1] ?? '',
+      )) ||
     path.some((s) => !/^[a-zA-Z0-9_-]+$/.test(s))
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });

@@ -268,3 +268,34 @@ test('monthly quota conflict explains calendar limit without leaking backend det
     message: 'Достигнут лимит: три публикации в календарный месяц.',
   });
 });
+
+test.each([
+  [
+    'v1/properties',
+    'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
+    /следующего месяца/,
+  ],
+  ['v1/listings', 'OWNER_PUBLICATION_QUOTA_EXCEEDED', /Приостановите/],
+] as const)(
+  'quota errors from %s keep a safe message for the draft form',
+  async (path, code, guidance) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<TestFetch>(async (url) =>
+        url.endsWith('/csrf')
+          ? reply({ csrfToken: 'restored' })
+          : reply({ code, message: 'private provider details' }, 409),
+      ),
+    );
+    const { api, PublicationQuotaError } = await import('./client');
+    const request = api(path, 'POST', {});
+    await expect(request).rejects.toBeInstanceOf(PublicationQuotaError);
+    await expect(request).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(guidance),
+    });
+    await expect(request).rejects.not.toMatchObject({
+      message: expect.stringContaining('private provider'),
+    });
+  },
+);

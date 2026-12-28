@@ -35,6 +35,7 @@ export default function ListingMediaGallery({
               {ready ? (
                 <Image
                   unoptimized
+                  className="detail-photo"
                   src={`/api/v1/media/${item.id}/small`}
                   width={240}
                   height={180}

@@ -39,6 +39,7 @@ import {
 import { visibleProfessionals } from '../professional/public-profile-visibility';
 import { SearchIndex, listingMapping } from './index';
 import {
+  professionalInput,
   searchSchema,
   indexQuery,
   sortSpec,
@@ -132,16 +133,7 @@ export class Search {
   async saveProfessional(actor: Actor, body: unknown, agencyId?: string) {
     if (!agencyId && actor.role !== 'agent') throw new ForbiddenException();
     const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
-    const input = parse(
-      z
-        .object({
-          name: z.string().trim().min(1).max(120),
-          regionCodes: z.array(regionCodeSchema).max(20),
-          published: z.boolean(),
-        })
-        .strict(),
-      body,
-    );
+    const input = parse(professionalInput, body);
     const regions = [...new Set(input.regionCodes)];
     for (const region of regions) this.regions.assertConfigured(region);
     if (input.published && !regions.length)
@@ -253,6 +245,7 @@ export class Search {
     region: unknown = undefined,
     page: unknown = undefined,
   ) {
+    if (!uuid.safeParse(id).success) throw new NotFoundException();
     const pageNumber = parse(
       z
         .string()
@@ -278,7 +271,7 @@ export class Search {
         SELECT p.id, p.agent_id, p.agency_id, p.display_name AS name,
               CASE WHEN p.agent_id IS NULL THEN 'agency' ELSE 'agent' END AS kind,
               array_agg(r.region_code ORDER BY r.region_code) AS "regionCodes"
-       ${visibleProfessionals} AND p.id = $1
+       ${visibleProfessionals} AND p.id = $1 AND r.region_code = ANY($5::text[])
        GROUP BY p.id, p.display_name, p.agent_id, p.agency_id
        ), scoped_listings AS (
          SELECT v.id, v.title, v.price, v.deal_type, v.address,
@@ -318,14 +311,18 @@ export class Search {
          ) item
        ) listings ON true`,
       [
-        parse(z.uuid(), id),
+        id,
         regionCode ?? null,
         (pageNumber - 1) * pageSize,
         pageSize,
+        this.regions.codes(),
       ],
     );
     if (!profile) throw new NotFoundException();
-    return profile;
+    return {
+      ...profile,
+      avatarUrl: '/professionals/' + profile.id + '/avatar',
+    };
   }
   async regionCounts() {
     const rows = await this.db.rows<{ region_code: string; total: string }>(

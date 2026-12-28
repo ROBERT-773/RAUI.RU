@@ -13,6 +13,7 @@ export type PublicationQuota = {
   limit: number | null;
   publishedObjects: number | null;
   remaining: number | null;
+  monthlyRemaining: number | null;
 };
 export type PublicationSeller = Pick<
   Actor,
@@ -22,41 +23,81 @@ export type PublicationSeller = Pick<
   registration_approval_state: 'pending' | 'approved' | 'rejected';
 };
 const limit = 1;
+const monthlyLimit = 3;
 
 @Injectable()
 export class PublicationQuotas {
   constructor(private readonly db: Database) {}
 
-  async own(actor: Actor): Promise<PublicationQuota> {
-    // Account eligibility and the informational count share one fresh snapshot.
-    const [current] = await this.db.rows<
-      PublicationSeller & { published_objects: string | null }
-    >(
-      `SELECT u.id,u.role,u.active,u.registration_approval_state,
-        CASE WHEN u.role='owner' THEN
-          (SELECT COUNT(*) FROM listings l
-           WHERE l.seller_id=u.id AND l.status='published')
-        ELSE NULL END AS published_objects
-       FROM users u WHERE u.id=$1`,
-      [actor.id],
+  // The account and both counters share a snapshot. On approval, decisionAt also
+  // timestamps the listing and its immutable history entry.
+  private async snapshot(
+    sellerId: string,
+    sql?: Sql,
+    listingId: string | null = null,
+    decisionAt: Date | null = null,
+  ) {
+    const [current] = await this.db.rows<{
+      role: Actor['role'];
+      active: boolean;
+      registration_approval_state: PublicationSeller['registration_approval_state'];
+      published_objects: string;
+      already_published: boolean;
+      monthly_publications: string;
+    }>(
+      `WITH period AS (
+         SELECT date_trunc('month', COALESCE($3::timestamptz, statement_timestamp())
+           AT TIME ZONE 'Europe/Moscow') AS start_local
+       )
+       SELECT u.role,u.active,u.registration_approval_state,
+         live.published_objects,live.already_published,
+         CASE WHEN u.role='owner' THEN
+           (SELECT COUNT(*) FROM listing_history h
+            JOIN listings historical ON historical.id=h.listing_id
+            WHERE historical.seller_id=u.id
+              AND h.after_data->>'status'='published'
+              AND h.before_data->>'status' IS DISTINCT FROM 'published'
+              AND h.created_at >= (start_local AT TIME ZONE 'Europe/Moscow')
+              AND h.created_at < ((start_local + interval '1 month') AT TIME ZONE 'Europe/Moscow'))
+         ELSE 0 END AS monthly_publications
+       FROM users u CROSS JOIN period
+       CROSS JOIN LATERAL (
+         SELECT COUNT(*) AS published_objects,
+                COALESCE(bool_or(id=$2::uuid),false) AS already_published
+         FROM listings WHERE u.role='owner' AND seller_id=u.id AND status='published'
+       ) live
+       WHERE u.id=$1`,
+      [sellerId, listingId, decisionAt],
+      sql,
     );
     if (!current?.active) throw new UnauthorizedException();
     if (current.registration_approval_state !== 'approved')
       throw new ForbiddenException('Approved registration required');
-    if (current.role !== 'owner')
-      return {
-        applies: false,
-        limit: null,
-        publishedObjects: null,
-        remaining: null,
-      };
+    const applies = current.role === 'owner';
     const publishedObjects = Number(current.published_objects);
-    return {
-      applies: true,
-      limit,
-      publishedObjects,
-      remaining: Math.max(0, limit - publishedObjects),
+    const monthlyRemaining = Math.max(
+      0,
+      monthlyLimit - Number(current.monthly_publications),
+    );
+    const quota: PublicationQuota = {
+      applies,
+      limit: applies ? limit : null,
+      publishedObjects: applies ? publishedObjects : null,
+      remaining: applies
+        ? Math.max(0, Math.min(limit - publishedObjects, monthlyRemaining))
+        : null,
+      monthlyRemaining: applies ? monthlyRemaining : null,
     };
+    return { quota, alreadyPublished: current.already_published };
+  }
+
+  async own(actor: Actor): Promise<PublicationQuota> {
+    return (await this.snapshot(actor.id)).quota;
+  }
+
+  async assertCanCreate(sql: Sql, sellerId: string): Promise<void> {
+    const current = await this.lockSeller(sql, sellerId);
+    await this.assertCapacity(sql, current, null, null);
   }
 
   async lockSeller(sql: Sql, sellerId: string): Promise<PublicationSeller> {
@@ -78,42 +119,30 @@ export class PublicationQuotas {
   async assertCapacity(
     sql: Sql,
     current: PublicationSeller,
-    listingId: string,
-    decisionAt: Date,
+    listingId: string | null,
+    decisionAt: Date | null,
   ): Promise<void> {
     if (current.role !== 'owner') return;
-    const [count] = await this.db.rows<{
-      published_objects: string;
-      already_published: boolean;
-      monthly_publications: string;
-    }>(
-      `SELECT COUNT(*) AS published_objects,
-        COALESCE(bool_or(id=$2::uuid),false) AS already_published,
-        (SELECT COUNT(*) FROM listing_history h
-         JOIN listings historical ON historical.id=h.listing_id
-         WHERE historical.seller_id=$1
-           AND h.after_data->>'status'='published'
-           AND h.before_data->>'status' IS DISTINCT FROM 'published'
-           AND h.created_at >= (date_trunc('month',$3::timestamptz AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow')
-           AND h.created_at < (date_trunc('month',$3::timestamptz AT TIME ZONE 'Europe/Moscow') + interval '1 month') AT TIME ZONE 'Europe/Moscow'
-        ) AS monthly_publications
-       FROM listings WHERE seller_id=$1 AND status='published'`,
-      [current.id, listingId, decisionAt],
+    const { quota, alreadyPublished } = await this.snapshot(
+      current.id,
       sql,
+      listingId,
+      decisionAt,
     );
-    if (count!.already_published) return;
-    if (Number(count!.published_objects) >= limit)
+    if (alreadyPublished) return;
+    if (quota.monthlyRemaining === 0)
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
+        message:
+          'Достигнут лимит в три публикации за календарный месяц. Новая публикация доступна со следующего месяца.',
+      });
+    if (quota.remaining === 0)
       throw new ConflictException({
         statusCode: 409,
         code: 'OWNER_PUBLICATION_QUOTA_EXCEEDED',
         message:
           'Разрешено одно активное объявление. Приостановите действующее объявление перед новой публикацией.',
-      });
-    if (Number(count!.monthly_publications) >= 3)
-      throw new ConflictException({
-        statusCode: 409,
-        code: 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
-        message: 'Достигнут лимит: три публикации в календарный месяц.',
       });
   }
 }

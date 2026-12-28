@@ -1,5 +1,12 @@
 import { z } from 'zod';
 import { regionCodeSchema } from '../geo/regions';
+export const professionalInput = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    regionCodes: z.array(regionCodeSchema).max(20),
+    published: z.boolean(),
+  })
+  .strict();
 const range = z
   .object({
     min: z.number().finite().optional(),

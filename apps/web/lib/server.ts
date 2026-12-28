@@ -24,40 +24,39 @@ export async function publicRegions(): Promise<
   }
   return [];
 }
-export async function publicProfessional(
-  id: string,
-  regionCode?: string,
-  page = 1,
-) {
-  if (!/^[a-f0-9-]{36}$/i.test(id)) return null;
-  const query = new URLSearchParams({ page: String(page) });
-  if (regionCode) query.set('regionCode', regionCode);
-  const response = await backendFetch(
-    '/v1/search/professionals/' + id + '?' + query,
-    await headers(),
-  );
-  if (response.status === 404 || response.status === 400) return null;
-  if (!response.ok) throw new Error('Could not load professional profile');
-  return (await response.json()) as {
-    id: string;
-    name: string;
-    kind: 'agent' | 'agency';
-    regionCodes: string[];
-    listingCount: number;
-    listingPageCount: number;
-    listingCountsByRegion: Record<string, number>;
-    listings: Pick<
-      ListingCard,
-      | 'id'
-      | 'title'
-      | 'price'
-      | 'deal_type'
-      | 'address'
-      | 'attributes'
-      | 'media'
-    >[];
-  };
-}
+export const publicProfessional = cache(
+  async (id: string, regionCode?: string, page = 1) => {
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return null;
+    const query = new URLSearchParams({ page: String(page) });
+    if (regionCode) query.set('regionCode', regionCode);
+    const response = await backendFetch(
+      '/v1/search/professionals/' + id + '?' + query,
+      await headers(),
+    );
+    if (response.status === 404 || response.status === 400) return null;
+    if (!response.ok) throw new Error('Could not load professional profile');
+    return (await response.json()) as {
+      id: string;
+      name: string;
+      kind: 'agent' | 'agency';
+      regionCodes: string[];
+      avatarUrl: string;
+      listingCount: number;
+      listingPageCount: number;
+      listingCountsByRegion: Record<string, number>;
+      listings: Pick<
+        ListingCard,
+        | 'id'
+        | 'title'
+        | 'price'
+        | 'deal_type'
+        | 'address'
+        | 'attributes'
+        | 'media'
+      >[];
+    };
+  },
+);
 export async function publicProfessionals(
   regionCode: string,
   kind?: 'agent' | 'agency',
