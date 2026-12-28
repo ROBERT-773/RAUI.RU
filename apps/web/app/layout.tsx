@@ -65,7 +65,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="ru">
       <body id="page-top">
-        <a className="skip" href="#content">
+        <a className="skip" href="#content" tabIndex={0}>
           К содержимому
         </a>
         <SiteFrame
