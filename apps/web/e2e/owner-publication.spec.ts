@@ -3075,21 +3075,21 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
     await press(boxes.nth(7));
     await expect(boxes.nth(6)).not.toBeChecked();
     expect((await photos()).length).toBe(14);
-    // WebKit omits Blob bodies from postDataBuffer(). Observe the immutable
-    // Blob passed to the real fetch, keyed by the same POST's idempotency key.
+    // WebKit may omit binary bodies from postDataBuffer(). Capture a copy of
+    // the bytes passed to the real fetch, keyed by the same POST's idempotency key.
     const observed =
       browserName === 'webkit'
         ? await page.evaluateHandle(() => {
-            const uploads = new Map<string, Blob>();
+            const uploads = new Map<string, Uint8Array>();
             const original = window.fetch;
             window.fetch = (input, init) => {
               if (
                 input === '/api/v1/media' &&
                 init?.method === 'POST' &&
-                init.body instanceof Blob
+                init.body instanceof Uint8Array
               ) {
                 const key = new Headers(init.headers).get('idempotency-key');
-                if (key) uploads.set(key, init.body);
+                if (key) uploads.set(key, Uint8Array.from(init.body));
               }
               return original.call(window, input, init);
             };
@@ -3108,10 +3108,10 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       if (!bytes?.length && observed) {
         const key = request.headers()['idempotency-key'];
         if (!key) throw new Error('Missing media upload key');
-        const raw = await observed.evaluate(async ({ uploads }, key) => {
-          const blob = uploads.get(key);
-          if (!blob) throw new Error('No matching media upload');
-          return Array.from(new Uint8Array(await blob.arrayBuffer()));
+        const raw = await observed.evaluate(({ uploads }, key) => {
+          const body = uploads.get(key);
+          if (!body) throw new Error('No matching media upload');
+          return Array.from(body);
         }, key);
         bytes = Buffer.from(raw);
       }
@@ -3320,7 +3320,11 @@ test('phone photo controls persist turns and replace the deleted cover', async (
     }
   };
   const files = async () => {
-    const response = await page.request.get(mediaPath);
+    // The UI can spend a full keep-alive interval rotating a photo. Do not
+    // reuse a stale Node socket for the independent readback after the click.
+    const response = await page.request.get(mediaPath, {
+      headers: { Connection: 'close' },
+    });
     expect(response.ok()).toBe(true);
     return (await response.json()) as {
       id: string;

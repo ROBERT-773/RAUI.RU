@@ -265,21 +265,28 @@ async function requestApi<T>(
     path === 'v1/media' && normalizedMethod === 'POST' && options?.draftPhoto
       ? options.draftPhoto
       : undefined;
-  const payload = binary
-    ? new Blob(
-        [
-          JSON.stringify({ ...(body as object), base64: undefined }) + '\n',
-          binary,
-        ],
-        { type: 'application/octet-stream' },
-      )
-    : undefined;
+  // Keep the wire format (UTF-8 JSON, LF, original image) in one contiguous
+  // buffer. A composite Blob can lose its File segment in WebKit uploads.
+  let payload: Uint8Array<ArrayBuffer> | undefined;
+  if (binary) {
+    const bytes = await binary.arrayBuffer();
+    if (options?.signal?.aborted)
+      throw new DOMException('Aborted', 'AbortError');
+    if (bytes.byteLength === 0 || bytes.byteLength !== binary.size)
+      throw new Error('Не удалось прочитать файл.');
+    const header = new TextEncoder().encode(
+      JSON.stringify({ ...(body as object), base64: undefined }) + '\n',
+    );
+    payload = new Uint8Array(header.length + bytes.byteLength);
+    payload.set(header);
+    payload.set(new Uint8Array(bytes), header.length);
+  }
   const response = await request('/api/' + path, {
     method,
     ...(options?.signal && { signal: options.signal }),
     ...(readOnlyPost ? { credentials: 'omit' } : {}),
     headers: {
-      'Content-Type': payload?.type ?? 'application/json',
+      'Content-Type': payload ? 'application/octet-stream' : 'application/json',
       ...(sessionProbe ? { [guestSessionProbeHeader]: '1' } : {}),
       ...(options?.idempotencyKey
         ? { 'Idempotency-Key': options.idempotencyKey }

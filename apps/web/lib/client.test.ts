@@ -667,3 +667,91 @@ test('monthly quota conflict explains calendar limit without leaking backend det
       'За календарный месяц можно опубликовать три объявления. Лимит обновится первого числа в 00:00 по Москве.',
   });
 });
+
+function draftPhotoRequest(bytes = new Uint8Array([0, 255, 10, 13, 128, 0])) {
+  const fetcher = vi
+    .fn<TestFetch>()
+    .mockResolvedValueOnce(reply({ csrfToken: 'current' }))
+    .mockResolvedValueOnce(reply({ id: 'uploaded' }, 201));
+  vi.stubGlobal('fetch', fetcher);
+  const controller = new AbortController();
+  const metadata = {
+    listingId: 'draft',
+    filename: 'Кухня №1.webp',
+    mime: 'image/webp',
+    uploadBatch: { id: 'batch', position: 1 },
+  };
+  const file = new File([bytes], metadata.filename, { type: metadata.mime });
+  // jsdom's File does not always provide the browser's arrayBuffer method.
+  const read = vi.fn(async () => bytes.buffer);
+  Object.defineProperty(file, 'arrayBuffer', { value: read });
+  const send = async () => {
+    const { api } = await import('./client');
+    return api(
+      'v1/media',
+      'POST',
+      { ...metadata, base64: btoa(String.fromCharCode(...bytes)) },
+      {
+        draftPhoto: file,
+        idempotencyKey: 'photo-attempt',
+        signal: controller.signal,
+      },
+    );
+  };
+  return { send, fetcher, read, controller, bytes, metadata };
+}
+
+test('draft photo sends one UTF-8 metadata line and exact bytes in a single POST', async () => {
+  const { send, fetcher, bytes, metadata } = draftPhotoRequest();
+  await expect(send()).resolves.toEqual({ id: 'uploaded' });
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/auth/csrf',
+    '/api/v1/media',
+  ]);
+  const request = fetcher.mock.calls[1]![1]!;
+  expect(request.method).toBe('POST');
+  expect(request.signal?.aborted).toBe(false);
+  const headers = new Headers(request.headers);
+  expect(headers.get('content-type')).toBe('application/octet-stream');
+  expect(headers.get('idempotency-key')).toBe('photo-attempt');
+  expect(headers.get('x-csrf-token')).toBe('current');
+  expect(request.body).toBeInstanceOf(Uint8Array);
+  const frame = request.body as Uint8Array;
+  const lf = frame.indexOf(10);
+  expect(lf).toBeGreaterThan(0);
+  const line = new TextDecoder('utf-8', { fatal: true }).decode(
+    frame.subarray(0, lf),
+  );
+  expect(JSON.parse(line)).toStrictEqual(metadata);
+  expect(frame.subarray(lf + 1)).toEqual(bytes);
+});
+
+test('draft photo cancelled during file read never reaches the media endpoint', async () => {
+  const { send, fetcher, read, controller, bytes } = draftPhotoRequest();
+  read.mockImplementationOnce(async () => {
+    controller.abort();
+    return bytes.buffer;
+  });
+  await expect(send()).rejects.toMatchObject({ name: 'AbortError' });
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/csrf']);
+});
+
+test.each([
+  [0, 0],
+  [6, 0],
+  [6, 5],
+])(
+  'draft photo rejects a file of size %i read as %i bytes before POST',
+  async (size, length) => {
+    const { send, fetcher, read, bytes } = draftPhotoRequest(
+      new Uint8Array(size),
+    );
+    read.mockResolvedValueOnce(bytes.slice(0, length).buffer);
+    await expect(send()).rejects.toThrow('Не удалось прочитать файл.');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/auth/csrf',
+    ]);
+  },
+);
