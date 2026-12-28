@@ -12,6 +12,7 @@ import {
   Post,
   BadRequestException,
   ForbiddenException,
+  NotFoundException,
   Patch,
   Param,
 } from '@nestjs/common';
@@ -109,6 +110,38 @@ export class Search {
         (ids ? ' WHERE id=ANY($1::uuid[])' : ''),
       ids ? [ids] : [],
     );
+  }
+  async professional(id: string) {
+    if (!uuid.safeParse(id).success) throw new NotFoundException();
+    const [profile] = await this.db.rows<{
+      id: string;
+      name: string;
+      kind: 'agent' | 'agency';
+      regionCodes: string[];
+    }>(
+      `SELECT p.id, p.display_name AS name,
+              CASE WHEN p.agent_id IS NULL THEN 'agency' ELSE 'agent' END AS kind,
+              array_agg(r.region_code ORDER BY r.region_code) AS "regionCodes"
+       FROM public_professional_profiles p
+       JOIN public_professional_regions r ON r.profile_id=p.id AND r.region_code=ANY($2::text[])
+       LEFT JOIN organizations o ON o.id=p.agency_id
+       JOIN users u ON u.id=COALESCE(p.agent_id, o.created_by)
+       WHERE p.id=$1 AND p.published_at<=now()
+         AND u.active AND u.registration_approval_state='approved'
+         AND u.email_verified_at IS NOT NULL AND u.phone_verified_at IS NOT NULL
+         AND ((p.agent_id IS NOT NULL AND u.role='agent') OR
+              (o.active AND o.kind='agency' AND u.role IN ('agency','admin')
+               AND EXISTS (SELECT 1 FROM memberships m
+                           WHERE m.organization_id=o.id AND m.user_id=u.id
+                             AND m.active AND m.role='owner')))
+       GROUP BY p.id`,
+      [id, this.regions.list().map(({ code }) => code)],
+    );
+    if (!profile) throw new NotFoundException();
+    return {
+      ...profile,
+      avatarUrl: '/professionals/' + profile.id + '/avatar',
+    };
   }
   async ownProfessional(actor: Actor, agencyId?: string) {
     if (agencyId) {
@@ -552,6 +585,9 @@ export class Search {
 @Controller('v1/search')
 export class SearchController {
   constructor(readonly search: Search) {}
+  @Public() @Get('professionals/:id') professional(@Param('id') id: string) {
+    return this.search.professional(id);
+  }
   @Get('professional-profile') ownProfessional(@CurrentActor() actor: Actor) {
     return this.search.ownProfessional(actor);
   }

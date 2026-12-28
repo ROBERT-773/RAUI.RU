@@ -39,3 +39,29 @@ export const detail = cache(async (id: string): Promise<Detail | null> => {
   if (!response.ok) throw new Error('Listing unavailable');
   return (await response.json()) as Detail;
 });
+
+export const publicProfessional = cache(async (id: string) => {
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return null;
+  const response = await backendFetch(
+    '/v1/search/professionals/' + id,
+    await headers(),
+  );
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error('Professional profile unavailable');
+  return (await response.json()) as {
+    id: string;
+    kind: 'agent' | 'agency';
+    name: string;
+    regionCodes: string[];
+    avatarUrl: string;
+  };
+});
+
+export async function publicRegions() {
+  const response = await backendFetch('/v1/regions', await headers());
+  if (!response.ok) throw new Error('Region catalogue unavailable');
+  const data = (await response.json()) as {
+    items: { code: string; name: string }[];
+  };
+  return data.items;
+}

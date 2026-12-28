@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Operations } from './modules/operations/operations';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { Pool } from 'pg';
 import { AppModule } from './app.module';
@@ -98,6 +98,105 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
     await index.initialize();
     while (await search.sync()) {
       /* Drain durable batch. */
+    }
+    for (const kind of ['agent', 'agency'] as const) {
+      await t.test(
+        `public ${kind} card follows publication and live owner eligibility`,
+        async () => {
+          const user = randomUUID(),
+            organization = randomUUID();
+          const bearer = randomBytes(32).toString('base64url');
+          secrets.set(user, bearer);
+          await pool.query(
+            "INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at) VALUES($1,$2,'fixture-only','Private owner',$3,now(),now())",
+            [user, user + '@example.test', kind],
+          );
+          await pool.query(
+            "INSERT INTO sessions(user_id,token_hash,csrf_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",
+            [user, hash(bearer), hash(randomUUID())],
+          );
+          if (kind === 'agency') {
+            await pool.query(
+              "INSERT INTO organizations(id,name,kind,created_by) VALUES($1,'Private agency','agency',$2)",
+              [organization, user],
+            );
+            await pool.query(
+              "INSERT INTO memberships(organization_id,user_id,role) VALUES($1,$2,'owner')",
+              [organization, user],
+            );
+          }
+          const settings =
+            'search/professional-profile' +
+            (kind === 'agency' ? '/agency/' + organization : '');
+          const save = (published: boolean) =>
+            call(
+              settings,
+              'PATCH',
+              { name: 'Публичное имя', regionCodes: ['moscow'], published },
+              user,
+            );
+          const draft = await save(false);
+          assert.equal(draft.status, 200);
+          const id = draft.data.id as string;
+          const lookup = (value = id) =>
+            call('search/professionals/' + value, 'GET');
+          const missing = await lookup(randomUUID());
+          assert.equal(missing.status, 404);
+          assert.equal((await lookup('invalid')).status, 404);
+          assert.deepEqual(await lookup(), missing);
+          const published = await save(true);
+          assert.equal(published.status, 200);
+          assert.equal(published.data.id, id);
+          const card = await lookup();
+          assert.equal(card.status, 200);
+          assert.deepEqual(card.data, {
+            id,
+            kind,
+            name: 'Публичное имя',
+            regionCodes: ['moscow'],
+            avatarUrl: '/professionals/' + id + '/avatar',
+          });
+          for (const change of [
+            "registration_approval_state='pending'",
+            "registration_approval_state='rejected'",
+            'email_verified_at=NULL',
+            'phone_verified_at=NULL',
+            'active=false',
+          ]) {
+            await pool.query('UPDATE users SET ' + change + ' WHERE id=$1', [
+              user,
+            ]);
+            assert.deepEqual(await lookup(), missing);
+            await pool.query(
+              "UPDATE users SET registration_approval_state='approved',email_verified_at=now(),phone_verified_at=now(),active=true WHERE id=$1",
+              [user],
+            );
+          }
+          if (kind === 'agency') {
+            await pool.query(
+              'UPDATE organizations SET active=false WHERE id=$1',
+              [organization],
+            );
+            assert.deepEqual(await lookup(), missing);
+            await pool.query(
+              'UPDATE organizations SET active=true WHERE id=$1',
+              [organization],
+            );
+            await pool.query(
+              'UPDATE memberships SET active=false WHERE organization_id=$1',
+              [organization],
+            );
+            assert.deepEqual(await lookup(), missing);
+            await pool.query(
+              'UPDATE memberships SET active=true WHERE organization_id=$1',
+              [organization],
+            );
+          }
+          assert.deepEqual(await lookup(), card);
+          assert.equal((await save(false)).status, 200);
+          assert.deepEqual(await lookup(), missing);
+        },
+      );
     }
     await t.test(
       'search text, typo, nested filters, price per m², sort and bound cursors',

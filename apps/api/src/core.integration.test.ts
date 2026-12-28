@@ -1352,6 +1352,7 @@ get /v1/categories/{code}/attributes
 get /v1/listings/{id}/public
 get /v1/media/{id}/{variant}
 get /v1/regions
+get /v1/search/professionals/{id}
 get /v1/search/sitemap
 get /v1/search/sitemap/partitions
 post /v1/search

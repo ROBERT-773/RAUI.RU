@@ -236,6 +236,7 @@ get /v1/categories/{code}/attributes
 get /v1/listings/{id}/public
 get /v1/media/{id}/{variant}
 get /v1/regions
+get /v1/search/professionals/{id}
 get /v1/search/sitemap
 get /v1/search/sitemap/partitions
 post /v1/search
@@ -385,6 +386,35 @@ export function enrichOpenApi(document: OpenAPIObject) {
           description: 'Dependency unavailable or commercial feature disabled',
         },
       };
+      if (operationId === 'get /v1/search/professionals/{id}') {
+        operation.responses['200'] = {
+          description:
+            'Published professional profile with site-relative avatar URL',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['id', 'kind', 'name', 'regionCodes', 'avatarUrl'],
+                properties: {
+                  id: { type: 'string', format: 'uuid' },
+                  kind: { type: 'string', enum: ['agent', 'agency'] },
+                  name: { type: 'string' },
+                  regionCodes: {
+                    type: 'array',
+                    minItems: 1,
+                    items: { type: 'string' },
+                  },
+                  avatarUrl: { type: 'string' },
+                },
+              },
+            },
+          },
+        };
+        operation.responses['404'] = {
+          description: 'Profile not found or not visible',
+        };
+      }
       if (operationId === 'get /v1/search/sitemap') {
         operation.parameters = [
           ...(operation.parameters ?? []).filter(
