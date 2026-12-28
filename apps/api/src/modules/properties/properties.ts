@@ -35,6 +35,10 @@ import {
   validateAttributes,
 } from '../catalog/catalog';
 import { Geo, GeoModule, addressSchema } from '../geo/geo';
+import {
+  PublicationQuotaModule,
+  PublicationQuotas,
+} from '../listings/publication-quota';
 const values = z.record(
   z.string().max(50),
   z.union([z.string().max(2000), z.number(), z.boolean()]),
@@ -70,6 +74,7 @@ export class Properties {
     private readonly geo: Geo,
     private readonly audit: Audit,
     private readonly idem: Idempotency,
+    private readonly quotas: PublicationQuotas,
   ) {}
   async access(
     actor: Actor,
@@ -119,6 +124,7 @@ export class Properties {
     sql: Sql,
   ) {
     seller(actor);
+    await this.quotas.assertCanCreate(sql, actor.id);
     if (input.organizationId)
       await this.orgs.permission(actor, input.organizationId, false, sql);
     validateAttributes(
@@ -262,7 +268,12 @@ export class PropertyController {
   }
 }
 @Module({
-  imports: [OrganizationsModule, CatalogModule, GeoModule],
+  imports: [
+    OrganizationsModule,
+    CatalogModule,
+    GeoModule,
+    PublicationQuotaModule,
+  ],
   controllers: [PropertyController],
   providers: [Properties, Idempotency],
   exports: [Properties],

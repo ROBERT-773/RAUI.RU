@@ -386,6 +386,36 @@ export function enrichOpenApi(document: OpenAPIObject) {
           description: 'Dependency unavailable or commercial feature disabled',
         },
       };
+      if (
+        [
+          'post /v1/properties',
+          'post /v1/listings',
+          'post /v1/admin/moderation/{id}/decision',
+        ].includes(operationId)
+      ) {
+        operation.responses['409'] = {
+          description:
+            'Conflict, stale version or owner publication quota exceeded (one active listing or three publications in the Moscow calendar month).',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  statusCode: { type: 'integer', example: 409 },
+                  message: { type: 'string' },
+                  code: {
+                    type: 'string',
+                    enum: [
+                      'OWNER_PUBLICATION_QUOTA_EXCEEDED',
+                      'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        };
+      }
       if (operationId === 'get /v1/search/professionals/{id}') {
         operation.responses['200'] = {
           description:

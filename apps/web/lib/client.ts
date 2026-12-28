@@ -25,6 +25,22 @@ export async function api<T>(
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     cache: 'no-store',
   });
+  if (
+    response.status === 409 &&
+    method === 'POST' &&
+    (path === 'v1/properties' || path === 'v1/listings')
+  ) {
+    const error = await response.json().catch(() => null);
+    if (
+      (error?.code === 'OWNER_PUBLICATION_QUOTA_EXCEEDED' ||
+        error?.code === 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED') &&
+      typeof error.message === 'string'
+    ) {
+      throw Object.assign(new Error(error.message), {
+        name: 'PublicationQuotaError',
+      });
+    }
+  }
   if (!response.ok)
     throw new Error(
       response.status === 401

@@ -246,7 +246,19 @@ export default function NewListing({
         setCompleted(true);
         onCreated(listing.id);
       }
-    } catch {
+    } catch (error) {
+      if (
+        mounted.current &&
+        error instanceof Error &&
+        error.name === 'PublicationQuotaError'
+      ) {
+        if (!attempt.current?.propertyId) {
+          attempt.current = undefined;
+          setLocked(false);
+        }
+        setError(error.message);
+        return;
+      }
       if (mounted.current)
         setError(
           'Не удалось сохранить черновик. Повторите сохранение: уже созданный объект будет использован повторно.',

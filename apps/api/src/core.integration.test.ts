@@ -1214,6 +1214,240 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         await assert.rejects(storage.get('/tmp/outside.png'));
       },
     );
+    const quotaProperty = {
+      category: 'apartment',
+      address: { ...address, regionCode: 'moscow' },
+      attributes: { area: 55 },
+    };
+    async function forModeration(actor: Session, key: string) {
+      const propertyId = (
+        await ok<Entity>(
+          '/properties',
+          'POST',
+          quotaProperty,
+          actor,
+          key + '-property',
+        )
+      ).id;
+      const offer = {
+        propertyId,
+        dealType: 'sale',
+        title: 'Квартира в Москве',
+        price: 10000000,
+      };
+      const { id, version } = await ok<Entity>(
+        '/listings',
+        'POST',
+        offer,
+        actor,
+        key + '-listing',
+      );
+      await pool.query(
+        `INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state)
+         VALUES($1,$2,'photo',$3,'image/jpeg','ready')`,
+        [id, actor.user.id, 'quota/' + id],
+      );
+      const transition = (version: number, status: string) =>
+        ok<Entity>(
+          `/listings/${id}/transitions`,
+          'POST',
+          { version, status },
+          actor,
+          key + '-' + status,
+        );
+      const processing = await transition(version, 'processing');
+      await transition(processing.version, 'moderation');
+      const { rows } = await pool.query<{ id: string }>(
+        "SELECT id FROM moderation_cases WHERE listing_id=$1 AND state='pending'",
+        [id],
+      );
+      return {
+        id,
+        offer,
+        key,
+        approve: () =>
+          call(
+            `/admin/moderation/${rows[0]!.id}/decision`,
+            'POST',
+            { decision: 'approve', reason: 'Проверено' },
+            admin,
+            key + '-decision',
+          ),
+        pause: async () =>
+          transition(
+            (await ok<Entity>(`/listings/${id}`, 'GET', undefined, actor))
+              .version,
+            'paused',
+          ),
+      };
+    }
+    function expectQuota(
+      response: Awaited<ReturnType<typeof call>>,
+      monthly = false,
+    ) {
+      assert.equal(response.status, 409);
+      assert.deepEqual(response.data, {
+        statusCode: 409,
+        code: monthly
+          ? 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED'
+          : 'OWNER_PUBLICATION_QUOTA_EXCEEDED',
+        message: monthly
+          ? 'Достигнут лимит в три публикации за календарный месяц. Новая публикация доступна со следующего месяца.'
+          : 'Разрешено одно активное объявление. Приостановите действующее объявление перед новой публикацией.',
+      });
+    }
+    await t.test(
+      'owner approvals serialize and blocked creation leaves no rows or idempotency records',
+      async () => {
+        const actor = await account('quota-owner');
+        const offers = [
+          await forModeration(actor, 'quota-a'),
+          await forModeration(actor, 'quota-b'),
+        ];
+        const approvals = await Promise.all(
+          offers.map((offer) => offer.approve()),
+        );
+        assert.deepEqual(approvals.map((r) => r.status).sort(), [201, 409]);
+        const published = offers[approvals.findIndex((r) => r.status === 201)]!;
+        const pending = offers[approvals.findIndex((r) => r.status === 409)]!;
+        expectQuota(approvals.find((r) => r.status === 409)!);
+        assert.deepEqual(
+          await ok('/account/publication-quota', 'GET', undefined, actor),
+          { applies: true, limit: 1, publishedObjects: 1, remaining: 0 },
+        );
+        const counts = async () =>
+          (
+            await pool.query(`SELECT
+        (SELECT count(*) FROM addresses) AS addresses,
+        (SELECT count(*) FROM properties) AS properties,
+        (SELECT count(*) FROM listing_sources) AS sources,
+        (SELECT count(*) FROM listings) AS listings,
+        (SELECT count(*) FROM listing_history) AS history,
+        (SELECT count(*) FROM audit_events) AS audit,
+        (SELECT count(*) FROM idempotency_records) AS keys`)
+          ).rows[0];
+        const before = await counts();
+        expectQuota(
+          await call(
+            '/properties',
+            'POST',
+            quotaProperty,
+            actor,
+            'quota-block-property',
+          ),
+        );
+        expectQuota(
+          await call(
+            '/listings',
+            'POST',
+            published.offer,
+            actor,
+            'quota-block-listing',
+          ),
+        );
+        assert.equal(
+          (await call('/properties', 'POST', {}, actor, 'quota-empty')).status,
+          400,
+        );
+        assert.equal(
+          (
+            await ok<Entity>(
+              '/properties',
+              'POST',
+              quotaProperty,
+              actor,
+              published.key + '-property',
+            )
+          ).id,
+          published.offer.propertyId,
+        );
+        assert.equal(
+          (
+            await ok<Entity>(
+              '/listings',
+              'POST',
+              published.offer,
+              actor,
+              published.key + '-listing',
+            )
+          ).id,
+          published.id,
+        );
+        assert.equal((await published.approve()).status, 201);
+        assert.deepEqual(await counts(), before);
+        await published.pause();
+        assert.equal((await pending.approve()).status, 201);
+      },
+    );
+    await t.test(
+      'owner quota counts publications in the Moscow calendar month even after pausing',
+      async () => {
+        const actor = await account('quota-month');
+        const pending = await forModeration(actor, 'quota-final');
+        // A transition just before the start of the Moscow month must be ignored.
+        await pool.query(
+          `INSERT INTO listing_history(listing_id,actor_id,event,before_data,after_data,created_at)
+        VALUES($1,$2,'moderation.decided','{"status":"moderation"}','{"status":"published"}',
+        (date_trunc('month', statement_timestamp() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow') - interval '1 second')`,
+          [pending.id, admin.user.id],
+        );
+        for (const key of ['month-one', 'month-two', 'month-three']) {
+          const next = await forModeration(actor, key);
+          assert.equal((await next.approve()).status, 201);
+          await next.pause();
+        }
+        expectQuota(await pending.approve(), true);
+        expectQuota(
+          await call(
+            '/properties',
+            'POST',
+            quotaProperty,
+            actor,
+            'quota-fourth',
+          ),
+          true,
+        );
+      },
+    );
+    await t.test(
+      'approved professionals can publish multiple offers without the owner quota',
+      async () => {
+        const actor = await account('quota-agent', 'agent');
+        await pool.query(
+          "UPDATE users SET registration_approval_state='pending' WHERE id=$1",
+          [actor.user.id],
+        );
+        assert.equal(
+          (
+            await call(
+              '/properties',
+              'POST',
+              quotaProperty,
+              actor,
+              'quota-pro-a-property',
+            )
+          ).status,
+          403,
+        );
+        await pool.query(
+          "UPDATE users SET registration_approval_state='approved' WHERE id=$1",
+          [actor.user.id],
+        );
+        for (const key of ['quota-pro-a', 'quota-pro-b']) {
+          const next = await forModeration(actor, key);
+          assert.equal((await next.approve()).status, 201);
+        }
+        assert.deepEqual(
+          await ok('/account/publication-quota', 'GET', undefined, actor),
+          {
+            applies: false,
+            limit: null,
+            publishedObjects: null,
+            remaining: null,
+          },
+        );
+      },
+    );
     await t.test(
       'admin deactivation revokes sessions and remains audited',
       async () => {

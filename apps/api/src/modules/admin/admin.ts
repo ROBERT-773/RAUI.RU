@@ -23,11 +23,14 @@ import {
   parse,
   uuid,
   verified,
-  seller,
 } from '../../common/security';
 import { Database } from '../database/database';
 import { Audit } from '../audit/audit';
 import { Listings, ListingsModule } from '../listings/listings';
+import {
+  PublicationQuotaModule,
+  PublicationQuotas,
+} from '../listings/publication-quota';
 import type { Listing } from '../listings/access';
 @Injectable()
 export class Administration {
@@ -36,6 +39,7 @@ export class Administration {
     private readonly audit: Audit,
     private readonly listings: Listings,
     private readonly idem: Idempotency,
+    private readonly quotas: PublicationQuotas,
     private readonly trust: Trust,
   ) {}
   async mediaJobs() {
@@ -184,8 +188,13 @@ export class Administration {
         [pending.listing_id],
         sql,
       );
+      if (!reference) throw new ConflictException('Stale moderation case');
+      const publicationSeller =
+        input.decision === 'approve'
+          ? await this.quotas.lockSeller(sql, reference.seller_id)
+          : undefined;
       await sql.query('SELECT id FROM properties WHERE id=$1 FOR UPDATE', [
-        reference!.property_id,
+        reference.property_id,
       ]);
       const [listing] = await this.db.rows<Listing>(
         'SELECT * FROM listings WHERE id=$1 FOR UPDATE',
@@ -198,24 +207,28 @@ export class Administration {
         sql,
       );
       if (
-        current!.state !== 'pending' ||
-        listing!.status !== 'moderation' ||
-        listing!.version !== pending.listing_version
+        !listing ||
+        listing.seller_id !== reference.seller_id ||
+        listing.property_id !== reference.property_id ||
+        current?.state !== 'pending' ||
+        listing.status !== 'moderation' ||
+        listing.version !== pending.listing_version
       )
         throw new ConflictException('Stale moderation case');
-      if (listing!.seller_id === actor.id)
+      if (listing.seller_id === actor.id)
         throw new ForbiddenException('Cannot moderate own listing');
-      // Eligibility is checked against the original seller, not reviewer privileges.
-      const [sellerActor] = await this.db.rows<Actor>(
-        'SELECT id,role,email_verified_at,phone_verified_at FROM users WHERE id=$1 AND active',
-        [listing!.seller_id],
-        sql,
-      );
-      if (!sellerActor) throw new ConflictException('Seller inactive');
-      if (input.decision === 'approve') {
-        seller(sellerActor);
-        await this.listings.validate(sql, listing!, sellerActor);
-        await this.trust.checkPublication(sql, listing!.id);
+      let decisionAt: Date | undefined;
+      if (publicationSeller) {
+        await this.listings.validate(sql, listing, publicationSeller);
+        await this.trust.checkPublication(sql, listing.id);
+        decisionAt = await this.quotas.assertCapacity(sql, publicationSeller);
+      } else {
+        const [active] = await this.db.rows(
+          'SELECT id FROM users WHERE id=$1 AND active',
+          [listing.seller_id],
+          sql,
+        );
+        if (!active) throw new ConflictException('Seller inactive');
       }
       const status = input.decision === 'approve' ? 'published' : 'rejected';
       await sql.query(
@@ -228,18 +241,19 @@ export class Administration {
         ],
       );
       await sql.query(
-        "UPDATE listings SET status=$2,version=version+1,published_at=CASE WHEN $2='published' THEN now() ELSE published_at END,updated_at=now() WHERE id=$1",
-        [listing!.id, status],
+        "UPDATE listings SET status=$2,version=version+1,published_at=CASE WHEN $2='published' THEN COALESCE($3::timestamptz,now()) ELSE published_at END,updated_at=now() WHERE id=$1",
+        [listing.id, status, decisionAt ?? null],
       );
       await this.audit.history(
         sql,
         actor.id,
-        listing!.id,
+        listing.id,
         'moderation.decided',
-        { status: listing!.status },
+        { status: listing.status },
         { status, caseId: id, reason: input.reason },
+        decisionAt,
       );
-      return { listingId: listing!.id, status };
+      return { listingId: listing.id, status };
     });
   }
 }
@@ -299,7 +313,7 @@ export class AdminController {
   }
 }
 @Module({
-  imports: [ListingsModule, TrustModule],
+  imports: [ListingsModule, TrustModule, PublicationQuotaModule],
   controllers: [AdminController],
   providers: [Administration, Idempotency],
 })

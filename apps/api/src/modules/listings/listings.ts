@@ -37,6 +37,7 @@ import {
   OrganizationsModule,
 } from '../organizations/organizations';
 import { Media, MediaModule } from '../media/media';
+import { PublicationQuotaModule, PublicationQuotas } from './publication-quota';
 export const transitions: Record<ListingState, ListingState[]> = {
   draft: ['processing'],
   processing: ['draft', 'moderation'],
@@ -80,6 +81,7 @@ export class Listings {
     private readonly media: Media,
     private readonly audit: Audit,
     private readonly idem: Idempotency,
+    private readonly quotas: PublicationQuotas,
   ) {}
   async create(actor: Actor, body: unknown, key: unknown) {
     seller(actor);
@@ -102,6 +104,7 @@ export class Listings {
       key,
       input,
       async (sql) => {
+        await this.quotas.assertCanCreate(sql, actor.id);
         const property = await this.properties.access(
           actor,
           input.propertyId,
@@ -373,6 +376,7 @@ export class ListingController {
 @Module({
   imports: [
     ListingAccessModule,
+    PublicationQuotaModule,
     PropertiesModule,
     OrganizationsModule,
     MediaModule,
