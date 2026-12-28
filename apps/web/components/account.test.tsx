@@ -326,7 +326,15 @@ for (const delay of ['read', 'threads', 'none']) {
         if (url.endsWith('/auth/me')) value = { display_name: 'Buyer' };
         else if (url.endsWith('/notifications'))
           value = {
-            items: [{ id: 'n-one', thread_id: 'thread-a', read_at: null }],
+            items: [
+              {
+                id: 'n-one',
+                kind: 'message',
+                thread_id: 'thread-a',
+                read_at: null,
+                created_at: '2026-10-14T00:00:00Z',
+              },
+            ],
             cursor: null,
           };
         else if (url.endsWith('/preferences')) value = { in_app: true };
