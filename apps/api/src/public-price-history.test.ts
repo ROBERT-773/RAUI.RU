@@ -108,6 +108,7 @@ test('internal capture requires authoritative public eligibility on the caller S
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   assert.equal(
     await listings.publicPriceSnapshot('listing', sql, input.capturedAt),

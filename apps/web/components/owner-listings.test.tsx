@@ -131,7 +131,7 @@ async function advanceToPrice() {
   expect(screen.getByText('Шаг 7 из 8')).toBeTruthy();
 }
 
-test.each([0, 4, 5])(
+test.each([0, 1, 2, 3, 4, 5])(
   'returning to photos after proceeding with %i ready photos',
   async (count) => {
     setup('draft', false, count);
@@ -140,7 +140,9 @@ test.each([0, 4, 5])(
     if (count < 5)
       expect(
         screen.getByText(
-          new RegExp(`Готово ${count} из 5, осталось ${5 - count}`),
+          count < 3
+            ? new RegExp(`Прошло: ${count}. Не хватает: ${3 - count}`)
+            : /Рекомендуем добавить ещё/,
         ),
       ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Далее к описанию' }));
@@ -148,11 +150,11 @@ test.each([0, 4, 5])(
     const back = within(
       screen.getByRole('navigation', { name: 'Шаги подачи' }),
     ).getByRole('button', { name: /Фото и видео/ });
-    expect(back.hasAttribute('data-complete')).toBe(count >= 5);
+    expect(back.hasAttribute('data-complete')).toBe(count >= 3);
     expect(
-      Boolean(screen.queryByText(`Фото для модерации · ${count} из 5`)),
-    ).toBe(count < 5);
-    expect(back.textContent?.includes('Не готово')).toBe(count < 5);
+      Boolean(screen.queryByText(`Фото для модерации · ${count} из 3`)),
+    ).toBe(count < 3);
+    expect(back.textContent?.includes('Не готово')).toBe(count < 3);
     fireEvent.click(back);
     await screen.findByRole('heading', { name: 'Фото и видео' });
   },
@@ -2783,7 +2785,7 @@ test.each(['photos', 'description', 'price', 'characteristics'])(
         ++mediaReads > 1 &&
         Array.isArray(result)
       )
-        return result.slice(0, 4);
+        return result.slice(0, 2);
       if (
         (changed === 'description' || changed === 'price') &&
         path === `v1/listings/${listing.id}` &&
@@ -2813,7 +2815,7 @@ test.each(['photos', 'description', 'price', 'characteristics'])(
             : 'Проверьте обязательные характеристики объекта',
     );
     expect(submit.disabled).toBe(true);
-    if (changed === 'photos') expect(screen.getByText('4 из 21')).toBeTruthy();
+    if (changed === 'photos') expect(screen.getByText('2 из 21')).toBeTruthy();
     if (changed === 'description')
       expect(screen.getByLabelText<HTMLTextAreaElement>('Описание').value).toBe(
         'Кратко',
@@ -4140,7 +4142,7 @@ test('a replay which returns an archived listing is not sent to moderation', asy
   ).toBeNull();
 });
 
-test.each([4, 5, 21, 22])(
+test.each([0, 1, 2, 3, 4, 5, 21, 22])(
   'enforces publication photo limits for %i ready photos',
   async (count) => {
     setup('draft', false, count);
@@ -4149,7 +4151,7 @@ test.each([4, 5, 21, 22])(
     const submit = await screen.findByRole<HTMLButtonElement>('button', {
       name: 'Перейти к предпросмотру',
     });
-    expect(submit.disabled).toBe(count < 5 || count > 21);
+    expect(submit.disabled).toBe(count < 3 || count > 21);
     expect(
       screen.getByLabelText<HTMLInputElement>('Добавить фотографию').disabled,
     ).toBe(count >= 21);
@@ -4701,6 +4703,143 @@ test.each(['photos', 'quota'])(
   },
 );
 
+test.each(['early', 'late', 'offline', '401', '429', 'unmounted'])(
+  'long photo batch keeps the final refresh authoritative when the preview is %s',
+  async (mode) => {
+    setup('draft', false, 0);
+    const fallback = vi.mocked(api).getMockImplementation()!;
+    let finish!: () => void;
+    let reply!: () => void;
+    const tail = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const preview = new Promise<void>((resolve) => {
+      reply = resolve;
+    });
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      id: 'batch-' + i,
+      kind: 'photo',
+      state: 'ready',
+    }));
+    let posts = 0;
+    let reads = 0;
+    vi.mocked(api).mockImplementation(async (path, method, body, options) => {
+      if (path === 'v1/media' && method === 'POST') {
+        const { position } = (body as { uploadBatch: { position: number } })
+          .uploadBatch;
+        posts++;
+        if (position >= 8) await tail;
+        return { id: rows[position]!.id, state: 'queued' };
+      }
+      if (posts && path.startsWith('v1/media/listing/')) {
+        if (++reads > 1) return rows;
+        await preview;
+        if (mode === 'offline') throw new Error('Temporary read failure');
+        if (mode === '401' || mode === '429')
+          throw new ApiError('Preview unavailable', Number(mode));
+        return [
+          { ...rows[0], id: 'unknown' },
+          { ...rows[2], state: 'failed' },
+          rows[1],
+          rows[0],
+        ];
+      }
+      return fallback(path, method, body, options);
+    });
+    const { unmount } = render(<OwnerListings />);
+    fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+    const field = await screen.findByLabelText('Добавить фотографию');
+    const files = rows.map(
+      ({ id }) => new File([id], id + '.jpg', { type: 'image/jpeg' }),
+    );
+    const sources = () =>
+      screen
+        .queryAllByAltText('Фотография объекта')
+        .map((img) => img.getAttribute('src'));
+    try {
+      fireEvent.change(field, { target: { files } });
+      await waitFor(() => expect(posts).toBe(12));
+      expect(reads).toBe(1);
+      if (mode === 'unmounted') {
+        unmount();
+        await act(async () => {
+          reply();
+          finish();
+        });
+        expect(reads).toBe(1);
+        return;
+      }
+      if (mode !== 'late') await act(async () => reply());
+      if (mode === 'early') {
+        expect(sources()).toEqual([
+          expect.stringContaining('batch-0/small'),
+          expect.stringContaining('batch-1/small'),
+        ]);
+        expect(
+          screen.getByText('Отклонено: не удалось обработать изображение.'),
+        ).toBeTruthy();
+      } else expect(sources()).toEqual([]);
+      await act(async () => finish());
+      await waitFor(() => expect(sources()).toHaveLength(12));
+      if (mode === 'late') await act(async () => reply());
+      expect(sources()).toEqual(
+        rows.map(({ id }) => expect.stringContaining(id + '/small')),
+      );
+      expect(reads).toBe(2);
+    } finally {
+      reply();
+      finish();
+    }
+  },
+);
+
+test('a fresh batch ready just after the first poll unlocks without waiting three seconds', async () => {
+  setup('draft', false, 0);
+  const fallback = vi.mocked(api).getMockImplementation()!;
+  let uploaded = false;
+  let reads = 0;
+  vi.mocked(api).mockImplementation(async (path, method, ...args) => {
+    if (path === 'v1/media' && method === 'POST') {
+      uploaded = true;
+      return { id: 'fresh', state: 'queued' };
+    }
+    if (uploaded && path.startsWith('v1/media/listing/')) {
+      reads++;
+      return [
+        {
+          id: 'fresh',
+          kind: 'photo',
+          state: reads < 3 ? 'processing' : 'ready',
+        },
+      ];
+    }
+    return fallback(path, method, ...args);
+  });
+  render(<OwnerListings />);
+  fireEvent.click(await screen.findByRole('button', { name: listing.title }));
+  const input = await screen.findByLabelText('Добавить фотографию');
+  const poll = vi.spyOn(window, 'setTimeout');
+  try {
+    fireEvent.change(input, {
+      target: {
+        files: [new File(['test'], 'fresh.png', { type: 'image/png' })],
+      },
+    });
+    await waitFor(() =>
+      expect(poll.mock.calls.some(([, ms]) => ms === 200)).toBe(true),
+    );
+    expect(reads).toBe(1);
+    await waitFor(() => expect(reads).toBe(3), { timeout: 2400 });
+    expect(
+      screen.getByAltText('Фотография объекта').getAttribute('src'),
+    ).toContain('fresh/small');
+    expect(reads).toBe(3);
+  } finally {
+    cleanup();
+    poll.mockRestore();
+  }
+});
+
 test('processed photos unlock submission without a manual refresh', async () => {
   setup();
   const base = vi.mocked(api).getMockImplementation()!;
@@ -4837,7 +4976,7 @@ test.each([false, true])(
     });
     render(<OwnerListings />);
     fireEvent.click(await screen.findByRole('button', { name: listing.title }));
-    await screen.findByText('Ошибка обработки фотографии');
+    await screen.findByText('Отклонено: не удалось обработать изображение.');
     expect(
       (
         screen.getByRole('button', {
@@ -4867,7 +5006,9 @@ test.each([false, true])(
         await screen.findByText('Фотография удалена. Можно загрузить замену.');
       }
       expect(api).toHaveBeenCalledWith('v1/media/bad', 'DELETE');
-      expect(screen.queryByText('Ошибка обработки фотографии')).toBeNull();
+      expect(
+        screen.queryByText('Отклонено: не удалось обработать изображение.'),
+      ).toBeNull();
     } finally {
       confirm.mockRestore();
     }
@@ -4885,16 +5026,19 @@ test.each(['new', 'existing'])(
       if (path.startsWith('v1/media/listing/'))
         return rows.map((item) => ({ ...item }));
       if (path === 'v1/media' && method === 'POST') {
-        if (!rows.length)
+        const payload = body as { uploadBatch: { position: number } };
+        const position = payload.uploadBatch.position;
+        if (position === 0)
           await new Promise<void>((resolve) => {
             release = resolve;
           });
         const row = {
-          id: 'selected-' + rows.length,
+          id: 'selected-' + position,
           kind: 'photo',
           state: 'queued',
         };
         rows.push(row);
+        rows.sort((a, b) => a.id.localeCompare(b.id));
         return { id: row.id, state: row.state };
       }
       return fallback(path, method, body, options);
@@ -4913,12 +5057,10 @@ test.each(['new', 'existing'])(
     const selected = within(
       await screen.findByRole('region', { name: 'Выбранные файлы' }),
     );
-    expect(
-      selected.getByText(/Выбрано файлов: 2.*Принято сервером: 0 из 2/),
-    ).toBeTruthy();
     await waitFor(() => expect(release).toBeTypeOf('function'));
+    await selected.findByText(/Получили подтверждение для 1 из 2/);
     expect(selected.getByText('Отправляем файл')).toBeTruthy();
-    expect(selected.getByText('В очереди на отправку')).toBeTruthy();
+    expect(rows.map(({ id }) => id)).toEqual(['selected-1']);
     const video = screen.getByLabelText<HTMLInputElement>('Ссылка на видео');
     expect(video.disabled).toBe(true);
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
@@ -4935,7 +5077,7 @@ test.each(['new', 'existing'])(
       confirm.mockRestore();
     }
     await act(async () => release!());
-    await screen.findByText(/Принято сервером: 2 из 2/);
+    await screen.findByText(/Получили подтверждение для 2 из 2/);
     await waitFor(() => expect(video.disabled).toBe(false));
     const gallery = within(
       screen.getByRole('region', { name: 'Файлы объявления' }),
@@ -4946,9 +5088,11 @@ test.each(['new', 'existing'])(
     rows[0]!.state = 'ready';
     rows[1]!.state = 'failed';
     fireEvent.click(screen.getByRole('button', { name: 'Обновить состояние' }));
-    await within(first).findByText('Готово');
+    await within(first).findByText('Прошло');
     expect(
-      await within(second).findByText('Ошибка обработки фотографии'),
+      await within(second).findByText(
+        'Отклонено: не удалось обработать изображение.',
+      ),
     ).toBeTruthy();
     const serverImage = within(first).getByRole('img', {
       name: 'Фотография объекта',
@@ -5022,7 +5166,7 @@ test.each([
       screen.getByRole('region', { name: 'Выбранные файлы' }),
     ).getByRole('status');
     expect(status.textContent).toContain(
-      `Принято сервером: ${ids.length} из ${ids.length}.`,
+      `Получили подтверждение для ${ids.length} из ${ids.length} файлов.`,
     );
     if (duplicates)
       expect(status.textContent).toContain(
@@ -5073,7 +5217,7 @@ test('cancelling an uncertain transfer and selecting the same file reuses the or
   await screen.findByText('Оставшаяся загрузка отменена.');
   await waitFor(() => expect(field.disabled).toBe(false));
   fireEvent.change(field, { target: { files: [file] } });
-  await screen.findByText(/Принято сервером: 1 из 1/);
+  await screen.findByText(/Получили подтверждение для 1 из 1/);
   expect(server.size).toBe(1);
   expect(keys).toHaveLength(2);
   expect(keys[1]).toBe(keys[0]);
@@ -5110,7 +5254,7 @@ test.each([false, true])(
     expect(alert.textContent).toContain('Файл 2 отклонён · rejected.png');
     expect(alert.querySelector('img')).toBeNull();
     await screen.findByText(
-      blocked ? /Аккаунт заблокирован/ : /Принято сервером: 2 из 3/,
+      blocked ? /Аккаунт заблокирован/ : /Получили подтверждение для 2 из 3/,
     );
     expect(uploaded).toEqual(
       blocked
@@ -5126,7 +5270,7 @@ test.each([false, true])(
     await waitFor(() => expect(input.disabled).toBe(blocked));
     if (!blocked) {
       fireEvent.change(input, { target: { files: [files[2]] } });
-      await screen.findByText(/Принято сервером: 1 из 1/);
+      await screen.findByText(/Получили подтверждение для 1 из 1/);
       expect(uploaded.at(-1)).toBe('last.png');
     }
   },
@@ -5166,13 +5310,13 @@ test('one upload can show several independent photo refusals and keep an accepte
     queue.getByRole('button', { name: 'Убрать «restricted.png»' }),
   );
   expect(queue.getAllByRole('alert')).toHaveLength(2);
-  expect(queue.getByText(/Принято сервером: 1 из 4/)).toBeTruthy();
+  expect(queue.getByText(/Получили подтверждение для 1 из 4/)).toBeTruthy();
   expect(queue.getByText(/Файл 1 отклонён · person.png/)).toBeTruthy();
   expect(queue.getByText(/Файл 4 отклонён · other.png/)).toBeTruthy();
   expect(queue.queryByText(/Файл 3 отклонён · restricted.png/)).toBeNull();
   await waitFor(() => expect(input.disabled).toBe(false));
   fireEvent.change(input, { target: { files: [files[1]] } });
-  await screen.findByText(/Принято сервером: 1 из 1/);
+  await screen.findByText(/Получили подтверждение для 1 из 1/);
   expect(queue.queryByRole('alert')).toBeNull();
 });
 
@@ -5198,7 +5342,7 @@ test('invalid files stay named while valid files in the same selection upload', 
       ],
     },
   });
-  await screen.findByText(/Принято сервером: 1 из 3/);
+  await screen.findByText(/Получили подтверждение для 1 из 3/);
   const region = within(
     screen.getByRole('region', { name: 'Выбранные файлы' }),
   );
@@ -5253,7 +5397,9 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
     );
     await screen.findByText(/Не удалось подтвердить передачу файла/);
     expect(
-      screen.getByText(/Принято сервером: 1 из 3.*second\.png/),
+      screen.getByText(
+        /Получили подтверждение для 1 из 3.*Загрузка приостановлена/,
+      ),
     ).toBeTruthy();
     if (action !== 'retry') {
       failNextMediaRead = action === 'cancel after refresh failure';
@@ -5305,7 +5451,15 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
       calls.map((call) => (call[2] as { filename: string }).filename),
     ).toEqual(['object.png', 'second.png', 'second.png', 'third.png']);
     expect(calls[1]?.[2]).toEqual(calls[2]?.[2]);
-    expect(calls[1]?.[3]).toEqual(calls[2]?.[3]);
+    // Same payload and idempotency key, but a retry needs a fresh deadline.
+    const { signal: firstDeadline, ...original } = calls[1]![3]!;
+    const { signal: retryDeadline, ...retried } = calls[2]![3]!;
+    expect(original).toEqual(retried);
+    expect(original.idempotencyKey).toBeTruthy();
+    expect(firstDeadline).toBeInstanceOf(AbortSignal);
+    expect(retryDeadline).toBeInstanceOf(AbortSignal);
+    expect(retryDeadline).not.toBe(firstDeadline);
+    expect(retryDeadline?.aborted).toBe(false);
     expect(
       screen.queryByRole('button', { name: 'Повторить отправку «second.png»' }),
     ).toBeNull();
@@ -5357,7 +5511,8 @@ function quotaSetup(count = 0, role = 'owner', used = 0) {
         applies: role === 'owner',
         limit: role === 'owner' ? 1 : null,
         publishedObjects: role === 'owner' ? count : null,
-        remaining: role === 'owner' ? Math.max(0, 1 - count) : null,
+        remaining:
+          role === 'owner' ? Math.max(0, Math.min(1 - count, 3 - used)) : null,
         monthly:
           role === 'owner'
             ? {
@@ -5391,6 +5546,20 @@ test.each([
     ).toHaveLength(1);
   },
 );
+test('both limits are explained while the saved form remains accessible', async () => {
+  quotaSetup(1, 'owner', 3);
+  render(<OwnerListings />);
+  const panel = await screen.findByRole('region', {
+    name: 'Лимит публикации объектов',
+  });
+  await within(panel).findByText(/дождитесь обновления лимита/);
+  expect(
+    within(panel).getByText(/приостановите действующее объявление/),
+  ).toBeTruthy();
+  expect(
+    within(panel).getByText(/можно сохранить заполненную форму/),
+  ).toBeTruthy();
+});
 test.each([0, 2, 3, 4])(
   'shows %i monthly publications and the Moscow reset independently of active slots',
   async (used) => {

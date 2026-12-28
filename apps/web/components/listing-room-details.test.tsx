@@ -85,16 +85,16 @@ test('areas share one kitchen value and never submit a bathroom as a room', () =
   const { container } = render(<Apartment />);
   fireEvent.click(screen.getByText('Площади и планировка комнат'));
   const main = screen.getByLabelText('Площадь кухни, м² *');
-  const kitchen = screen.getByLabelText('Кухня, м²');
+  expect(screen.queryByLabelText('Кухня, м²')).toBeNull();
   const total = screen.getByLabelText('Сумма площадей');
   expect(screen.getByLabelText('Санузел, м²')).toHaveProperty('value', '3,5');
   expect(
     document.getElementById(main.getAttribute('aria-describedby')!)?.hidden,
   ).toBe(true);
-  expect(kitchen).toHaveProperty('value', '8');
+  expect(screen.getByText(/Кухня — 8 м²/)).toBeTruthy();
   fireEvent.change(main, { target: { value: '9,5' } });
-  expect(kitchen).toHaveProperty('value', '9,5');
-  fireEvent.change(kitchen, { target: { value: '10,5' } });
+  expect(screen.getByText(/Кухня — 9,5 м²/)).toBeTruthy();
+  fireEvent.change(main, { target: { value: '10,5' } });
   expect(main).toHaveProperty('value', '10,5');
   fireEvent.change(screen.getByLabelText('Площадь комнаты 1, м²'), {
     target: { value: '16.5' },

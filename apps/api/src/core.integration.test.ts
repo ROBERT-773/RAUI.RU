@@ -882,6 +882,15 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           ).status,
           400,
         );
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT a.region_code FROM addresses a JOIN properties p ON p.address_id=a.id WHERE p.id=$1',
+              [physical.id],
+            )
+          ).rows[0].region_code,
+          null,
+        );
         physical = await ok<Entity>(
           `/properties/${physical.id}`,
           'PATCH',
@@ -1798,7 +1807,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
       },
     );
     await t.test(
-      'deleting a ready photo survives a storage outage and retires the source and both display sizes',
+      'deleting a ready photo survives a storage outage and retires the source, thumbnail and both display sizes',
       async (ctx) => {
         const image = await sharp({
           create: {
@@ -1837,7 +1846,11 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           asset.original_key,
           ...Object.values(asset.variants).map((v) => v.key),
         ]);
-        assert.equal(keys.size, 3);
+        assert.equal(keys.size, 4);
+        assert.equal(
+          (asset.variants.thumb as { key: string; width?: number }).width,
+          240,
+        );
         for (const key of keys) assert.ok(await storage.exists(key));
         const originalDelete = storage.delete.bind(storage);
         let failed = false;

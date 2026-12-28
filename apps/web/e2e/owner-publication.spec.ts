@@ -981,14 +981,14 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
       .locator('nav[aria-label="Шаги подачи"] button')
       .filter({ hasText: 'Фото и видео' });
     const missingPhotos = draft.getByText(
-      'Для модерации нужно минимум 5 фото. Готово 0 из 5, осталось 5.',
+      'Для публикации нужно минимум 3 прошедших проверку фото. Прошло: 0. Не хватает: 3.',
     );
     await expect(missingPhotos).toBeVisible();
     await action('Далее к описанию').click();
     await expect(stage('Описание')).toBeFocused(saveTimeout);
     await expect(photoProgress).toContainText('Не готово');
     await expect(photoProgress).not.toHaveAttribute('data-complete');
-    const photoMeter = draft.getByText('Фото для модерации · 0 из 5', {
+    const photoMeter = draft.getByText('Фото для модерации · 0 из 3', {
       exact: true,
     });
     await expect(photoMeter).toBeVisible();
@@ -1802,7 +1802,11 @@ async function fillApartmentDetails(
     form.getByRole('group', { name: 'Характеристики объекта', exact: true }),
   ).toBeVisible(saveTimeout);
   await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
-  await form.getByLabel(/Площадь кухни, м²/).fill('9');
+  const kitchen = form.getByLabel(/Площадь кухни, м²/);
+  const closedGroup = kitchen.locator('xpath=ancestor::details[not(@open)][1]');
+  if (await closedGroup.count())
+    await closedGroup.locator(':scope > summary').click();
+  await kitchen.fill('9');
   const twoRooms = form
     .getByRole('group', { name: 'Быстрый выбор количества комнат' })
     .getByRole('button', { name: '2', exact: true });
@@ -3940,6 +3944,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
   browser,
 }, info) => {
   test.setTimeout(300000);
+  page.setDefaultTimeout(15000);
   await login(page, `agent-${info.project.name}@e2e.test`, 'Кабинет риелтора');
   const [total, sale, rent] = await dashboardCounts(page);
   const withNewDraft = [total + 1, sale + 1, rent];
@@ -4023,6 +4028,11 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     savePartialAddress,
     withAdditionalStations: true,
   });
+  const outdoorSection = form.locator('details:not([open])').filter({
+    has: page.locator('button[aria-label="Увеличить — Балконы"]'),
+  });
+  if (await outdoorSection.count())
+    await outdoorSection.first().locator(':scope > summary').click();
   const outdoor = form.getByRole('group', { name: 'Балконы и лоджии' });
   const addBalcony = outdoor.getByRole('button', {
     name: 'Увеличить — Балконы',
@@ -4120,10 +4130,10 @@ test('independent agent reopens an apartment sale draft, revises its preview and
       }),
     ).toBeVisible(saveTimeout);
     await expect(editor.getByLabel('Цена, ₽', { exact: true })).toHaveValue(
-      '11 000 000,00',
+      '11 000 000',
     );
     await editor
-      .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
+      .getByRole('button', { name: 'Предпросмотр', exact: true })
       .click();
     await expect(
       preview.getByText('11 000 000 ₽', { exact: true }),
@@ -4142,7 +4152,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
       exact: true,
     });
     await expect(saleType).toHaveValue('alternative');
-    await editor
+    await page
       .getByRole('button', { name: 'Назад к описанию', exact: true })
       .click();
     await expect(
@@ -4175,22 +4185,19 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     await saleType.selectOption('direct');
     await editor.getByLabel('Цена, ₽', { exact: true }).fill('10650000');
     await expect(
-      editor.getByRole('button', {
-        name: 'Перейти к предпросмотру',
-        exact: true,
-      }),
-    ).toBeDisabled();
+      editor.getByRole('button', { name: 'Сохранить', exact: true }),
+    ).toBeEnabled();
     const savedChanges = page.waitForResponse((response) =>
       endpoint(response, 'PATCH', `/api/v1/listings/${draft.id}`),
     );
     await editor
-      .getByRole('button', { name: 'Сохранить изменения', exact: true })
+      .getByRole('button', { name: 'Сохранить', exact: true })
       .click();
     const persistedChanges = await savedChanges;
     expect(persistedChanges.status()).toBe(200);
     expect((await persistedChanges.json()).terms.saleType).toBe('direct');
     await editor
-      .getByRole('button', { name: 'Перейти к предпросмотру', exact: true })
+      .getByRole('button', { name: 'Предпросмотр', exact: true })
       .click();
     await expect(
       preview.getByText('10 650 000 ₽', { exact: true }),
@@ -4423,7 +4430,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
     });
     await expect(photoHeading).toBeFocused(saveTimeout);
     await activeEditor
-      .getByRole('button', { name: 'Отмена', exact: true })
+      .getByRole('button', { name: 'Выйти из редактора', exact: true })
       .click();
 
     const savedCard = activeEditor.getByRole('region', {

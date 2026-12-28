@@ -460,7 +460,7 @@ test('active listing keeps its public data until an authorized revision is appro
         await request(path, 'PATCH', owner.secret, {
           ...newBase,
           revision,
-          media: { photoIds: photoIds.slice(0, 4) },
+          media: { photoIds: photoIds.slice(0, 2) },
         })
       ).status,
       400,

@@ -135,6 +135,7 @@ test('Populated upgrade from the pinned historical commit through current migrat
       )
     ).rows;
     const emptyAdditiveTables = [
+      'draft_photo_refusals',
       'account_placement_packages',
       'account_notebook_notes',
       'account_wallet_entries',
@@ -215,6 +216,8 @@ test('Populated upgrade from the pinned historical commit through current migrat
         )
       ).rows;
       const legacyRows: Record<string, string> = {
+        media:
+          "to_jsonb(t)-'upload_batch_id'-'upload_batch_position'-'upload_batch_at'",
         listings: "to_jsonb(t)-'deleted_at'-'availability_confirmed_at'",
         search_jobs: "to_jsonb(t)-'enqueued_at'",
         addresses: "to_jsonb(t)-'region_code'-'coordinates_unconfirmed'",
@@ -338,7 +341,34 @@ test('Populated upgrade from the pinned historical commit through current migrat
       )
     ).rows[0];
     const attributesAt053 = await attributes();
+    const originalLine = (await readdir('migrations'))
+      .filter(
+        (name) =>
+          /^\d+_.+\.sql$/.test(name) && Number(name.split('_')[0]) <= 142,
+      )
+      .sort();
+    assert.equal(originalLine.length, 140);
+    for (const name of originalLine)
+      await copyFile(resolve('migrations', name), resolve(directory, name));
+    await migrate(pool, directory);
+    const ledgerRows = async () =>
+      (await pool.query('SELECT * FROM schema_migrations ORDER BY name')).rows;
+    const lineage = await ledgerRows();
+    assert.equal(lineage.length, 140);
     await migrate(pool);
+    const upgradedLine = await ledgerRows();
+    assert.deepEqual(upgradedLine.slice(0, 140), lineage);
+    assert.deepEqual(
+      upgradedLine.slice(140).map((entry) => entry.name),
+      [
+        '143_listing_photo_upload_order.sql',
+        '144_draft_photo_refusals.sql',
+        '145_country_utility_details.sql',
+      ],
+    );
+    await migrate(pool);
+    assert.deepEqual(await ledgerRows(), upgradedLine);
+
     const legacyConfirmation = await pool.query(
       'SELECT availability_confirmed_at FROM listings WHERE id=$1',
       [listing],
@@ -1163,6 +1193,31 @@ test('Populated upgrade from the pinned historical commit through current migrat
           ['Изолированная', 'Смежная', 'Смешанная', 'Свободная'],
         ],
       ],
+    );
+    addAttributes(
+      ['house', 'townhouse', 'land'],
+      [
+        [
+          'water_source',
+          'Источник воды',
+          'enum',
+          ['Центральная', 'Скважина', 'Колодец'],
+        ],
+        [
+          'sewerage_type',
+          'Тип канализации',
+          'enum',
+          ['Центральная', 'Септик', 'Выгребная яма'],
+        ],
+      ],
+    );
+    assert.equal(
+      (
+        await pool.query(
+          'SELECT count(*)::int AS n FROM media WHERE num_nonnulls(upload_batch_id, upload_batch_at, upload_batch_position) > 0',
+        )
+      ).rows[0].n,
+      0,
     );
     const keyed = (rows: typeof upgradedAttributes) =>
       new Map(rows.map((row) => [row.category_code + '.' + row.code, row]));

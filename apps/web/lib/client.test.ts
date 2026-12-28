@@ -369,8 +369,9 @@ test('known publication quota conflict uses safe guidance instead of backend det
     api('v1/admin/moderation/example/decision'),
   ).rejects.toMatchObject({
     status: 409,
+    monthly: false,
     message:
-      'Разрешено одно активное объявление. Приостановите действующее объявление; сотрудник сможет повторить проверку текущей заявки.',
+      'Разрешено одно активное объявление. Чтобы освободить место, приостановите действующее объявление.',
   });
 });
 
@@ -661,6 +662,8 @@ test('monthly quota conflict explains calendar limit without leaking backend det
     api('v1/admin/moderation/example/decision'),
   ).rejects.toMatchObject({
     status: 409,
-    message: 'Достигнут лимит: три публикации в календарный месяц.',
+    monthly: true,
+    message:
+      'За календарный месяц можно опубликовать три объявления. Лимит обновится первого числа в 00:00 по Москве.',
   });
 });

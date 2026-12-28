@@ -121,6 +121,7 @@ test('a stale wizard account cannot save or create under a different signed-in a
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   await assert.rejects(
     listings.create(
@@ -821,6 +822,7 @@ test('explicit listing removal clears the offer text and terms without copying t
         work: (transaction: typeof sql) => unknown,
       ) => work(sql),
     } as never,
+    {} as never,
   );
   await assert.rejects(
     listings.remove(actor, id, { version: 2 }, 'remove-1'),
@@ -892,6 +894,7 @@ test('editing a manual listing enforces the description limit without discarding
     {} as never,
     {} as never,
     { history: async () => {} } as never,
+    {} as never,
     {} as never,
   );
 
@@ -2528,6 +2531,7 @@ test('flat and room addresses stay public-safe on create, reuse, patch and activ
   let confirmations = 0;
   const service = Object.assign(Object.create(Properties.prototype) as object, {
     access: async () => property,
+    quotas: { assertCanCreate: async () => undefined },
     catalog: { definitions: async () => [] },
     db: {
       transaction: async (operation: (sql: object) => unknown) => operation({}),
@@ -2579,6 +2583,7 @@ test('flat and room addresses stay public-safe on create, reuse, patch and activ
     );
   }
   const listings = Object.assign(Object.create(Listings.prototype) as object, {
+    quotas: { assertCanCreate: async () => undefined },
     properties: service,
     idem: {
       run: async (

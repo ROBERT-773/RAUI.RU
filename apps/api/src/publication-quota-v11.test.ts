@@ -49,7 +49,7 @@ test('v1.1 quota permits unchanged publication and exempts professional roles', 
   );
 });
 
-test('quota binds one decision timestamp for both Moscow month boundaries', async () => {
+test('quota binds one decision timestamp for active expiry and both Moscow month boundaries', async () => {
   let query = '';
   let bindings: unknown[] = [];
   const quota = new PublicationQuotas({
@@ -68,7 +68,11 @@ test('quota binds one decision timestamp for both Moscow month boundaries', asyn
   await quota.assertCapacity(sql, owner, 'new-listing', decisionAt);
   assert.equal(bindings[2], decisionAt);
   assert.equal(query.includes('clock_timestamp()'), false);
-  assert.equal((query.match(/\$3::timestamptz/g) ?? []).length, 2);
+  assert.match(
+    query,
+    /listing_publication_expires_at\(published_at\) > \$3::timestamptz/,
+  );
+  assert.equal((query.match(/\$3::timestamptz/g) ?? []).length, 3);
 });
 
 test('publication history records the exact quota decision timestamp', async () => {

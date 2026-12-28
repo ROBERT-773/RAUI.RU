@@ -2,7 +2,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { listingBatchPending } from './listing-upload-attempt';
 import {
   prepareListingFile,
-  prepareNextPhoto,
+  listingUploadWave,
+  runListingUploads,
   readListingFile,
   InvalidListingFile,
   listingUploadSelection,
@@ -95,25 +96,38 @@ test('HEIC/HEIF bytes reach the media endpoint without needing a browser decoder
   }
   expect(decoder).not.toHaveBeenCalled();
 });
-test('one prefetched photo has the same bytes and cannot survive cancellation or an invalid file', async () => {
-  const first = new File([png], 'first.png', { type: 'image/png' });
-  const next = new File([png], 'next.png', { type: 'image/png' });
-  const pending = prepareNextPhoto(first, next, () => true)!;
-  expect(pending.source).toBe(next);
-  const ready = await pending.result;
-  expect(ready?.file).toBe(next);
-  expect(ready?.base64).toBe(await readListingFile(next));
+test('upload waves keep small images in order, isolate plans and limit memory', async () => {
+  const photos = Array.from({ length: 6 }, (_, index) => ({
+    kind: 'photo' as const,
+    file: new File([png], index + '.jpg', { type: 'image/jpeg' }),
+    index,
+  }));
+  expect(listingUploadWave(photos)).toEqual(photos.slice(0, 4));
+  expect(listingUploadWave(photos.slice(0, 2))).toEqual(photos.slice(0, 2));
   expect(
-    await prepareNextPhoto(first, next, () => false)!.result,
-  ).toBeUndefined();
-  expect(
-    await prepareNextPhoto(first, new File(['bad'], 'bad.png'), () => true)!
-      .result,
-  ).toBeUndefined();
-  expect(prepareNextPhoto(first, undefined, () => true)).toBeUndefined();
-  const large = new File(['a'], 'large.png', { type: 'image/png' });
-  Object.defineProperty(large, 'size', { value: 5 * 1024 * 1024 });
-  expect(prepareNextPhoto(first, large, () => true)).toBeUndefined();
+    listingUploadWave([photos[0]!, { ...photos[1]!, kind: 'floor_plan' }]),
+  ).toEqual([photos[0]]);
+  const outcomes = await runListingUploads(photos, async ({ file, index }) => {
+    expect(await readListingFile(file)).toBe(
+      await readListingFile(photos[0]!.file),
+    );
+    return { outcome: 'accepted', index };
+  });
+  expect(outcomes.map((r) => r.index)).toEqual([0, 1, 2, 3, 4, 5]);
+  Object.defineProperty(photos[0]!.file, 'size', { value: 8 * 1024 * 1024 });
+  expect(listingUploadWave(photos)).toEqual([photos[0]]);
+});
+test('a failed upload drains only outstanding slots', async () => {
+  const photos = Array.from({ length: 6 }, (_, index) => ({
+    kind: 'photo' as const,
+    file: new File([png], index + '.jpg', { type: 'image/jpeg' }),
+    index,
+  }));
+  const received = await runListingUploads(photos, async ({ index }) => ({
+    index,
+    outcome: index === 0 ? 'failed' : 'accepted',
+  }));
+  expect(received.map((item) => item.index)).toEqual([0, 1, 2, 3]);
 });
 
 test('an unfinished batch is scoped to the current tab and draft', () => {

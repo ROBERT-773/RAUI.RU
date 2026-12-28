@@ -733,8 +733,8 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           [listing, property, source, owner],
         );
         await pool.query(
-          `INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state)
-           SELECT $1,$2,'photo','search-fixture-' || n || '.jpg','image/jpeg','ready' FROM generate_series(1,5) AS n`,
+          `INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state,variants)
+           SELECT $1,$2,'photo','search-fixture-' || n || '.jpg','image/jpeg','ready','{"small":{"key":"fixture","mime":"image/jpeg","width":800,"height":600}}'::jsonb FROM generate_series(1,5) AS n`,
           [listing, owner],
         );
         await pool.query(
@@ -1997,6 +1997,7 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
           );
           const office = await addListing('commercial', 'long_rent', 150000, {
             area: 100,
+            automatic_gates: true,
             commercial_property_type: 'Офис',
             commercial_building_class: 'A',
             commercial_has_cafe: true,
@@ -2080,6 +2081,45 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
             dealType: 'long_rent',
             regionCode: 'moscow',
           };
+          // A document indexed before this field was searchable has no nested gate entry.
+          const indexedPath = '/' + index.alias + '/_doc/' + office.listing;
+          const oldDocument = (await index.request(indexedPath))._source as {
+            attributes: { code: string }[];
+          };
+          assert.ok(
+            oldDocument.attributes.some(
+              (item) => item.code === 'automatic_gates',
+            ),
+          );
+          oldDocument.attributes = oldDocument.attributes.filter(
+            (item) => item.code !== 'automatic_gates',
+          );
+          await index.request(
+            indexedPath + '?refresh=true',
+            'PUT',
+            oldDocument,
+          );
+          const gates = {
+            ...commercial,
+            attributes: { automatic_gates: true },
+          };
+          assert.deepEqual(
+            listingIdsOf(await call('search', 'POST', gates)),
+            [],
+          );
+          // The release job rebuilds from Postgres, flips the alias and drains changes.
+          await search.reindex();
+          await syncSearchIndex();
+          await expectSearchSurfaces(
+            { ...commercial, attributes: { automatic_gates: true } },
+            ids,
+            [office.listing],
+          );
+          await expectSearchSurfaces(
+            { ...commercial, attributes: { automatic_gates: false } },
+            ids,
+            [],
+          );
           const annual = {
             ...commercial,
             commercialRentPricePerM2Year: { min: 18000 },

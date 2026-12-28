@@ -513,7 +513,7 @@ test('listing selection, visibility, and inquiries follow the seller contact pre
     );
     assert.equal(processing.status, 201);
     await pool.query(
-      "INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state) SELECT $1,$2,'photo','contact-test-' || n || '.jpg','image/jpeg','ready' FROM generate_series(1,5) AS n",
+      'INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state,variants) SELECT $1,$2,\'photo\',\'contact-test-\' || n || \'.jpg\',\'image/jpeg\',\'ready\',\'{"small":{"key":"fixture","mime":"image/jpeg","width":800,"height":600}}\'::jsonb FROM generate_series(1,5) AS n',
       [listing, seller.id],
     );
     assert.equal((await put(seller.secret, [addon.id])).status, 200);

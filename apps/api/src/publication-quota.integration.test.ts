@@ -103,7 +103,7 @@ test(
         [listing, property, source, actor.id, status],
       );
       await pool.query(
-        "INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state) SELECT $1,$2,'photo','quota-fixture-' || n || '.jpg','image/jpeg','ready' FROM generate_series(1,5) AS n",
+        'INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state,variants) SELECT $1,$2,\'photo\',\'quota-fixture-\' || n || \'.jpg\',\'image/jpeg\',\'ready\',\'{"small":{"key":"fixture","mime":"image/jpeg","width":800,"height":600}}\'::jsonb FROM generate_series(1,5) AS n',
         [listing, actor.id],
       );
       if (status === 'moderation')
@@ -128,7 +128,7 @@ test(
         applies: true,
         limit: 1,
         publishedObjects: n,
-        remaining: Math.max(0, 1 - n),
+        remaining: Math.max(0, Math.min(1 - n, 3 - monthly.used)),
       });
       const moscow = new Date(Date.now() + 3 * 3600_000);
       const reset = new Date(
@@ -678,24 +678,36 @@ test(
         },
       );
       await t.test(
-        'HTTP draft creation and moderation submission remain available at full capacity',
+        'active capacity blocks new listings but preserves existing drafts and idempotent retries',
         async () => {
           const owner = await account();
-          await seed(owner, 1);
           const propertyFixture = await offer(owner, 'draft');
           await pool.query(
             'UPDATE properties SET attributes=attributes || $2::jsonb WHERE id=$1',
             [propertyFixture.property, { rooms: 2, floor: 3, floors: 9 }],
           );
-          const response = await call('/listings', owner, 'POST', {
+          const body = {
             propertyId: propertyFixture.property,
             dealType: 'sale',
             terms: { saleType: 'direct' },
             title: 'Draft at full capacity',
             description: 'Publication quota test offer',
             price: 1000000,
-          });
+          };
+          const key = randomUUID();
+          const response = await call('/listings', owner, 'POST', body, key);
           assert.equal(response.status, 201);
+          await seed(owner, 1);
+          await snapshot(owner, 1);
+          const retry = await call('/listings', owner, 'POST', body, key);
+          assert.equal(retry.status, 201);
+          assert.deepEqual(await retry.json(), await response.clone().json());
+          const deniedCreation = await call('/listings', owner, 'POST', body);
+          assert.equal(deniedCreation.status, 409);
+          assert.equal(
+            ((await deniedCreation.json()) as { code: string }).code,
+            'OWNER_PUBLICATION_QUOTA_EXCEEDED',
+          );
           const draft = (await response.json()) as {
             id: string;
             status: string;
@@ -703,7 +715,7 @@ test(
           };
           assert.equal(draft.status, 'draft');
           await pool.query(
-            "INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state) SELECT $1,$2,'photo','quota-draft-' || n || '.jpg','image/jpeg','ready' FROM generate_series(1,5) AS n",
+            'INSERT INTO media(listing_id,uploaded_by,kind,original_key,mime,state,variants) SELECT $1,$2,\'photo\',\'quota-draft-\' || n || \'.jpg\',\'image/jpeg\',\'ready\',\'{"small":{"key":"fixture","mime":"image/jpeg","width":800,"height":600}}\'::jsonb FROM generate_series(1,5) AS n',
             [draft.id, owner.id],
           );
           for (const [offset, status] of [
@@ -736,6 +748,45 @@ test(
         },
       );
       await t.test(
+        'creation reads the committed publication after waiting for the seller lock',
+        async () => {
+          const owner = await account();
+          const item = await offer(owner, 'paused');
+          const holder = await pool.connect();
+          try {
+            await holder.query('BEGIN');
+            await holder.query(
+              'SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE',
+              [owner.id],
+            );
+            await holder.query(
+              "UPDATE listings SET status='published',published_at=now() WHERE id=$1",
+              [item.listing],
+            );
+            const result = call('/listings', owner, 'POST', {
+              propertyId: item.property,
+              dealType: 'sale',
+            });
+            await blocked(holder);
+            await holder.query('COMMIT');
+            const response = await result;
+            assert.equal(response.status, 409);
+            assert.equal(
+              ((await response.json()) as { code: string }).code,
+              'OWNER_PUBLICATION_QUOTA_EXCEEDED',
+            );
+            const { rows } = await pool.query(
+              'SELECT id FROM listings WHERE seller_id=$1',
+              [owner.id],
+            );
+            assert.deepEqual(rows, [{ id: item.listing }]);
+          } finally {
+            await holder.query('ROLLBACK');
+            holder.release();
+          }
+        },
+      );
+      await t.test(
         'three real publications exhaust monthly limit even after pause; replay consumes no extra',
         async () => {
           const owner = await account();
@@ -751,6 +802,17 @@ test(
           }
           const fourth = await offer(owner),
             before = await state(fourth);
+          const creation = await call('/listings', owner, 'POST', {
+            propertyId: fourth.property,
+            dealType: 'sale',
+            terms: { saleType: 'direct' },
+            price: 1000000,
+          });
+          assert.equal(creation.status, 409);
+          assert.equal(
+            ((await creation.json()) as { code: string }).code,
+            'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
+          );
           const response = await approve(fourth);
           assert.equal(response.status, 409);
           assert.equal(

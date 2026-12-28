@@ -42,7 +42,7 @@ test('names the unconfirmed file and only offers a retry for that row', () => {
     />,
   );
   expect(screen.getByRole('status').textContent).toMatch(
-    /Принято сервером: 1 из 3.*second\.png/,
+    /Получили подтверждение для 1 из 3 файлов.*Загрузка приостановлена/,
   );
   const failedRow = screen.getByText('second.png').closest('li')!;
   expect(within(failedRow).getByText(/Сервер не подтвердил/)).toBeTruthy();
@@ -54,6 +54,9 @@ test('names the unconfirmed file and only offers a retry for that row', () => {
   expect(
     within(screen.getByText('third.png').closest('li')!).queryByRole('button'),
   ).toBeNull();
+  expect(
+    screen.getByText('Ожидают отправки · 1').closest('details')?.open,
+  ).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: /Отменить/ }));
   expect(retry).toHaveBeenCalledOnce();
   expect(cancel).toHaveBeenCalledOnce();

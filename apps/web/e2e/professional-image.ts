@@ -186,7 +186,17 @@ export async function checkProfessionalImage(
         .click(mutationTimeout),
     ]);
     expect(response.status(), 'Update public profile visibility').toBe(200);
-    expect(response.request().postDataJSON()).toEqual({ published: visible });
+    const request = response.request().postDataJSON();
+    expect(request).toEqual({
+      published: visible,
+      expectedProfileVersion: expect.stringMatching(/^[0-9a-f]{64}$/),
+      ...(visible && {
+        expectedImageId:
+          request.expectedImageId === null
+            ? null
+            : expect.stringMatching(/^[0-9a-f-]{36}$/),
+      }),
+    });
     await expect(
       editor.getByText(
         visible ? 'Профиль виден в каталоге' : 'Профиль скрыт в каталоге',

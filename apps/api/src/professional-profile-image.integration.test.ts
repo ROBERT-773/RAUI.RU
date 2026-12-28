@@ -327,6 +327,65 @@ test('profile images follow editor permissions, public visibility, and versioned
   const publicLogo = 'professionals/' + orgId + '/image/' + logo;
   assert.equal((await call(publicLogo)).status, 200);
   await t.test(
+    'a retired region hides the profile and public resources unless a valid region remains',
+    async () => {
+      const detail = 'professionals/' + orgId;
+      const visibleInDirectory = async () => {
+        const response = await call('professionals?kind=agency');
+        assert.equal(response.status, 200);
+        const { items } = (await response.json()) as {
+          items: { id: string }[];
+        };
+        return items.some((item) => item.id === orgId);
+      };
+      await db.query(
+        "INSERT INTO public_professional_regions(profile_id,region_code,district_names) VALUES($1,'retired_region',ARRAY['Скрытый район'])",
+        [orgId],
+      );
+      try {
+        const mixed = await call(detail);
+        assert.equal(mixed.status, 200);
+        const mixedProfile = (await mixed.json()) as {
+          regionCodes: string[];
+          districts: { regionCode: string }[];
+        };
+        assert.deepEqual(mixedProfile.regionCodes, ['moscow']);
+        assert.ok(
+          !mixedProfile.districts.some(
+            (district) => district.regionCode === 'retired_region',
+          ),
+        );
+        assert.equal(await visibleInDirectory(), true);
+        assert.equal((await call(publicLogo)).status, 200);
+        await db.query(
+          "DELETE FROM public_professional_regions WHERE profile_id=$1 AND region_code='moscow'",
+          [orgId],
+        );
+        for (const url of [detail, publicLogo, detail + '/reviews'])
+          assert.equal((await call(url)).status, 404, url);
+        assert.equal(await visibleInDirectory(), false);
+        assert.equal(
+          (
+            (await (await call(agency, manager)).json()) as {
+              profile: { visible: boolean };
+            }
+          ).profile.visible,
+          false,
+        );
+      } finally {
+        await db.query(
+          "INSERT INTO public_professional_regions(profile_id,region_code) VALUES($1,'moscow') ON CONFLICT DO NOTHING",
+          [orgId],
+        );
+        await db.query(
+          "DELETE FROM public_professional_regions WHERE profile_id=$1 AND region_code='retired_region'",
+          [orgId],
+        );
+      }
+      assert.equal((await call(publicLogo)).status, 200);
+    },
+  );
+  await t.test(
     'an agency owner can opt into a personal portrait independently of the company logo',
     async (t) => {
       assert.equal(
@@ -518,7 +577,8 @@ test('profile images follow editor permissions, public visibility, and versioned
         403,
       );
       assert.equal((await publish()).status, 403);
-      assert.equal((await call(publicLogo)).status, 200);
+      assert.equal((await call(publicLogo)).status, 404);
+      assert.equal((await call('professionals/' + orgId)).status, 404);
       await db.query(
         'UPDATE memberships SET active=true WHERE organization_id=$1 AND user_id=$2',
         [org, manager.id],
@@ -566,7 +626,7 @@ test('profile images follow editor permissions, public visibility, and versioned
     403,
   );
   revoked.mock.restore();
-  assert.equal((await call(publicLogo)).status, 200);
+  assert.equal((await call(publicLogo)).status, 404);
   assert.equal((await call(agency + '/image/' + logo, manager)).status, 403);
   assert.equal(
     (await call(agency + '/image/' + logo, manager, 'DELETE')).status,
@@ -943,7 +1003,7 @@ test('profile images follow editor permissions, public visibility, and versioned
       } finally {
         revocation.mock.restore();
       }
-      assert.equal((await call(publicAgencyCertificate)).status, 200);
+      assert.equal((await call(publicAgencyCertificate)).status, 404);
 
       const deleting = certificates + '/' + attachment.id;
       for (const attempt of [1, 2]) {

@@ -557,7 +557,7 @@ test('active edit validates proposed file types and regenerates only the convert
   assert.deepEqual(validated.removed, []);
   assert.deepEqual(validated.kindChanges, [{ asset, kind: 'floor_plan' }]);
   await assert.rejects(
-    validateActiveEditMedia(sql, listingId, editId, selection, 5),
+    validateActiveEditMedia(sql, listingId, editId, selection, 3),
     BadRequestException,
   );
   asset.can_change_kind = false;

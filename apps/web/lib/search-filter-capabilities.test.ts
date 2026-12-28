@@ -31,7 +31,8 @@ test('exposes recognized search filters and excludes fields defined only for pub
   expect(isSearchAttribute('commercial_building_class')).toBe(true);
   expect(isSearchAttribute('allows_pets')).toBe(true);
   expect(isSearchAttribute('room_details')).toBe(false);
-  expect(isSearchAttribute('automatic_gates')).toBe(false);
+  for (const code of ['automatic_gates', 'land_status', 'land_area'])
+    expect(isSearchAttribute(code)).toBe(true);
   expect(isSearchAttribute('constructor')).toBe(false);
 });
 

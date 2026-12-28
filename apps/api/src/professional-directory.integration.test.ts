@@ -1236,6 +1236,7 @@ test('public directory uses the services, specializations, districts and agency 
       assert.deepEqual(published, {
         ...stored,
         published: true,
+        visible: true,
         profileVersion: published.profileVersion,
       });
       const firstPublication = await publicationTime(draft.id);
@@ -1290,6 +1291,7 @@ test('public directory uses the services, specializations, districts and agency 
       assert.deepEqual(hidden, {
         ...legacyChanged,
         published: false,
+        visible: false,
         profileVersion: hidden.profileVersion,
       });
       assert.deepEqual(
@@ -2585,6 +2587,10 @@ test('public directory uses the services, specializations, districts and agency 
         [organization, manager.id],
       );
       await db.query(
+        "INSERT INTO memberships(organization_id,user_id,role) VALUES($1,$2,'owner')",
+        [organization, manager.id],
+      );
+      await db.query(
         `INSERT INTO public_professional_profiles(id,agent_id,agency_id,display_name,published_at,show_rating) VALUES
        ($1,$4,NULL,'Отрывок Агента',now(),false),($2,NULL,$5,'Отрывок Агентства',now(),false),
        ($3,$6,NULL,'Отрывок Без текста',now(),true)`,
@@ -2783,6 +2789,10 @@ test('public directory uses the services, specializations, districts and agency 
             manager.id,
             options.activeOrganization ?? true,
           ],
+        );
+        await db.query(
+          "INSERT INTO memberships(organization_id,user_id,role) VALUES($1,$2,'owner')",
+          [organization, manager.id],
         );
         await db.query(
           "INSERT INTO memberships(organization_id,user_id,role,active) VALUES($1,$2,'member',$3)",

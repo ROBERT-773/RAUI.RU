@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { GET, POST } from '../app/api/[...path]/route';
+import { GET, HEAD, POST } from '../app/api/[...path]/route';
 import { guestSessionProbeHeader } from './session-probe';
 import { verifyIdentity } from '@raui/config/ingress';
 import { detail, publicListingManagement } from './server';
@@ -150,7 +150,8 @@ test('only explicit browser probes without a session cookie get a private empty 
       })
     ).status,
   ).toBe(401);
-  expect((await probe('v1/account/profile', '', browser)).status).toBe(401);
+  expect((await probe('v1/account/preferences', '', browser)).status).toBe(401);
+  expect((await probe('v1/account/profile', '', browser)).status).toBe(404);
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
 test('public listing management uses the private listing permission only for signed-in visitors', async () => {
@@ -1426,4 +1427,105 @@ test('the browser forwards only personal feed-draft metadata, save and revision-
     404,
   );
   expect(upstream).toHaveBeenCalledTimes(3);
+});
+
+test('HEAD enforces the read allowlist and never forwards a response body', async () => {
+  const origin = 'http://127.0.0.1:3100';
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3101');
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubEnv('DEPLOYMENT_ENV', 'local');
+  const fetcher = vi.fn(async (_url: string, init: RequestInit) => {
+    expect(init.method).toBe('HEAD');
+    return new Response('ignored upstream body', { status: 200 });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const invoke = (action: string) =>
+    HEAD(
+      new NextRequest(origin + '/api/v1/auth/' + action, {
+        method: 'HEAD',
+        headers: { origin },
+      }),
+      { params: Promise.resolve({ path: ['v1', 'auth', action] }) },
+    );
+  const response = await invoke('last-login');
+  expect(response.status).toBe(200);
+  expect(response.body).toBeNull();
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  const denied = await invoke('logout-all');
+  expect(denied.status).toBe(404);
+  expect(denied.body).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+test('search, region and quota paths reject mismatched methods or extra segments before forwarding', async () => {
+  const origin = 'http://127.0.0.1:3100';
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3101');
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubEnv('DEPLOYMENT_ENV', 'local');
+  const upstream = vi.fn(async () => new Response(null, { status: 200 }));
+  vi.stubGlobal('fetch', upstream);
+  for (const path of [
+    'search/map',
+    'search/selection',
+    'search/locations/extra',
+    'search/professionals/invalid',
+    'regions/extra',
+    'regions/moscow/filters/extra',
+    'account/collections/other',
+    'account/publication-quota/other',
+    'account/unknown',
+  ]) {
+    for (const [method, handler] of [
+      ['GET', GET],
+      ['HEAD', HEAD],
+    ] as const) {
+      const result = await handler(
+        new NextRequest(origin + '/api/v1/' + path, { method }),
+        { params: Promise.resolve({ path: ['v1', ...path.split('/')] }) },
+      );
+      expect(result.status, path).toBe(404);
+    }
+  }
+  expect(upstream).not.toHaveBeenCalled();
+  for (const path of [
+    'search/locations',
+    'search/countryside/inventory',
+    'search/projects',
+    'regions/moscow/filters',
+    'account/publication-quota',
+    'account/listing-drafts/page',
+  ]) {
+    const result = await HEAD(
+      new NextRequest(origin + '/api/v1/' + path, { method: 'HEAD' }),
+      { params: Promise.resolve({ path: ['v1', ...path.split('/')] }) },
+    );
+    expect(result.status, path).toBe(200);
+    expect(result.body).toBeNull();
+  }
+  expect(upstream).toHaveBeenCalledTimes(6);
+});
+
+test('reporting a thread message preserves decimal bigint ids', async () => {
+  const origin = 'http://127.0.0.1:3100';
+  vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:3101');
+  vi.stubEnv('WEB_ORIGIN', origin);
+  vi.stubEnv('DEPLOYMENT_ENV', 'local');
+  const upstream = vi.fn(async () => new Response(null, { status: 201 }));
+  vi.stubGlobal('fetch', upstream);
+  const thread = '00000000-0000-4000-8000-000000000001';
+  const send = (id: string) => {
+    const path = ['v1', 'account', 'threads', thread, 'messages', id, 'report'];
+    return POST(
+      new NextRequest(origin + '/api/' + path.join('/'), {
+        method: 'POST',
+        headers: { origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'spam' }),
+      }),
+      { params: Promise.resolve({ path }) },
+    );
+  };
+  for (const id of [thread, '0', '9223372036854775808'])
+    expect((await send(id)).status).toBe(404);
+  expect((await send('9007199254740993')).status).toBe(201);
+  expect(upstream).toHaveBeenCalledTimes(1);
 });

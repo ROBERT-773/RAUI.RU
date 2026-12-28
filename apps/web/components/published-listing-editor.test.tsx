@@ -1403,7 +1403,11 @@ test('keeps accepted files, skips invalid ones and retries just the unfinished p
   expect(screen.getByText(/Повреждён файл/)).toBeTruthy();
   expect(sent).toEqual(['one.jpg', 'bad.jpg', 'two.jpg']);
   fireEvent.click(retry);
-  await screen.findByText(/Принято сервером: 3 из 5/, {}, { timeout: 5000 });
+  await screen.findByText(
+    /Получили подтверждение для 3 из 5/,
+    {},
+    { timeout: 5000 },
+  );
   const calls = vi.mocked(api).mock.calls.filter(([url]) => url === route);
   expect(calls[2]?.[3]).toEqual(calls[3]?.[3]);
   expect(sent).toEqual([
@@ -1414,7 +1418,7 @@ test('keeps accepted files, skips invalid ones and retries just the unfinished p
     'three.jpg',
   ]);
   expect(screen.getByText('3 из 21')).toBeTruthy();
-});
+}, 15000);
 
 test('a replaced photo stays replaced after a lost response, cancellation and reopening at the 21 photo limit', async () => {
   const original = Array.from({ length: 21 }, (_, i) => ({

@@ -225,7 +225,7 @@ test('moderation queue uses the address, preserves case routing and formats nigh
 
 test('moderation counts only ready photos toward the approval requirement', async () => {
   setup(false, material.listing.description, [
-    ...Array.from({ length: 4 }, (_, index) => ({
+    ...Array.from({ length: 2 }, (_, index) => ({
       id: `photo-${index}`,
       kind: 'photo',
       state: 'ready',
@@ -234,9 +234,9 @@ test('moderation counts only ready photos toward the approval requirement', asyn
     { id: 'pending', kind: 'photo', state: 'processing' },
   ]);
   await select();
-  expect(screen.getByText('Готовых фотографий: 4.')).toBeTruthy();
+  expect(screen.getByText('Готовых фотографий: 2.')).toBeTruthy();
   expect(
-    screen.getByText('Для одобрения нужно от 5 до 21 готовой фотографии.'),
+    screen.getByText('Для одобрения нужно от 3 до 21 готовой фотографии.'),
   ).toBeTruthy();
   expect(
     screen.getByText(/обработка всех загруженных файлов должна завершиться/),

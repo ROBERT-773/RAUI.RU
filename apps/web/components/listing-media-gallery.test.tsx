@@ -305,7 +305,7 @@ test.each(['creation', 'tiles', 'dropzone'] as const)(
       />,
     );
     expect(screen.getByText(/В очереди или обработке: 4/)).toBeTruthy();
-    expect(screen.getByText(/Не хватает фото для модерации: 1\./)).toBeTruthy();
+    expect(screen.queryByText(/Не хватает фото для модерации/)).toBeNull();
     expect(screen.getAllByRole('button', { name: /Повернуть/ })).toHaveLength(
       8,
     );
@@ -747,7 +747,7 @@ test('counts ready, pending and failed photos independently of plans and names t
   expect(screen.getByText('4 из 21')).toBeTruthy();
   expect(screen.getByText('Планировок: 1.')).toBeTruthy();
   const summary = screen.getByText(/Готовые фото: 1/).textContent;
-  expect(summary).toContain('Не хватает фото для модерации: 1.');
+  expect(summary).not.toContain('Не хватает фото');
   expect(summary).toContain('В очереди или обработке: 2');
   expect(summary).toContain('Не обработано фото: 1.');
   fireEvent.click(
@@ -783,9 +783,7 @@ test.each(['creation', 'tiles', 'dropzone'] as const)(
     rerender(view(9, 'failed'));
     const summary = screen.getByText(/Готовые фото: 9\./).textContent;
     expect(summary).toContain('Не обработано фото: 5.');
-    expect(summary).toContain(
-      'Для отправки на модерацию все фото должны быть готовы.',
-    );
+    expect(summary).toContain('Они не войдут в публикацию.');
     expect(summary).not.toMatch(/Не хватает фото|удалите|загрузите/i);
     rerender(view(14, 'ready'));
     expect(screen.queryByText(/Готовые фото:/)).toBeNull();

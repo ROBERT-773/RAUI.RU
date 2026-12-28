@@ -494,9 +494,16 @@ test.each(['saved', 'conflict', 'closed'] as const)(
 
     if (outcome === 'saved') {
       await screen.findByRole('heading', { name: 'Параметры квартиры' });
-      expect(writes.filter(({ step }) => step === 2)).toEqual([
-        { path: pending.path, version: pending.version + 1, step: 2 },
+      expect(readLocalListingDrafts('owner-address-step-two')).toMatchObject([
+        { form: { address, step: 2 } },
       ]);
+      await waitFor(
+        () =>
+          expect(writes.filter(({ step }) => step === 2)).toEqual([
+            { path: pending.path, version: pending.version + 1, step: 2 },
+          ]),
+        { timeout: 3000 },
+      );
       expect([...drafts.values()]).toMatchObject([
         { version: pending.version + 2, form: { address, step: 2 } },
       ]);
