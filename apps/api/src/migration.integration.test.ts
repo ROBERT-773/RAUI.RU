@@ -6,6 +6,12 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { migrate } from './modules/database/migrate';
+const migrations = resolve(
+  execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    encoding: 'utf8',
+  }).trim(),
+  'apps/api/migrations',
+);
 const original = 'ff0094589a2835304ff994053e69daca276bb3ed';
 const launch = '9d2ec36614a6b4de60f9c8f23a1a99f21bcc73b7';
 const additions = [
@@ -59,7 +65,7 @@ test('Upgrading the v2 approval column preserves its receipt, account, pending s
       await mkdir(dir, { recursive: true });
       const names = execFileSync(
         'git',
-        ['ls-tree', '--name-only', old + ':apps/api/migrations'],
+        ['ls-tree', '--full-tree', '--name-only', old + ':apps/api/migrations'],
         { encoding: 'utf8' },
       )
         .trim()
@@ -74,7 +80,7 @@ test('Upgrading the v2 approval column preserves its receipt, account, pending s
         assert.deepEqual(
           bytes,
           await readFile(
-            'migrations/' + (name === file ? 'legacy/' : '') + name,
+            resolve(migrations, name === file ? 'legacy' : '.', name),
           ),
         );
         await writeFile(resolve(dir, name), bytes);
@@ -99,13 +105,13 @@ test('Upgrading the v2 approval column preserves its receipt, account, pending s
       await pool.query(
         'CREATE TABLE registration_approval_requests (placeholder int)',
       );
-      await assert.rejects(migrate(pool), /already exists/);
+      await assert.rejects(migrate(pool, migrations), /already exists/);
       assert.deepEqual(
         (await getLedger()).find((r) => r.name === file),
         prior.find((r) => r.name === file),
       );
       await pool.query('DROP TABLE registration_approval_requests');
-      await migrate(pool);
+      await migrate(pool, migrations);
       const ledger = await getLedger();
       assert.equal(ledger.length, 18);
       for (const r of prior) {
@@ -118,7 +124,7 @@ test('Upgrading the v2 approval column preserves its receipt, account, pending s
       assert.equal(
         ledger.find((item) => item.name === file).checksum,
         createHash('sha256')
-          .update(await readFile('migrations/' + file))
+          .update(await readFile(resolve(migrations, file)))
           .digest('hex'),
       );
       const {
@@ -138,7 +144,7 @@ test('Upgrading the v2 approval column preserves its receipt, account, pending s
         "INSERT INTO staff_permission_grants(user_id,permission,granted_by) VALUES ($1,'registration.read',$1)",
         [account.id],
       );
-      await migrate(pool);
+      await migrate(pool, migrations);
       assert.deepEqual(await getLedger(), ledger);
     } finally {
       await pool.end();
@@ -154,7 +160,7 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
       'migrations-' + baseline,
     );
     await mkdir(directory, { recursive: true });
-    const names = (await readdir('migrations'))
+    const names = (await readdir(migrations))
       .filter(
         (name) =>
           /^\d{3}_.+\.sql$/.test(name) && Number(name.slice(0, 3)) <= count,
@@ -168,7 +174,7 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
         `${baseline}:apps/api/migrations/${name}`,
       ]);
       assert.deepEqual(
-        await readFile('migrations/' + name),
+        await readFile(resolve(migrations, name)),
         bytes,
         `Immutable baseline ${name}`,
       );
@@ -289,7 +295,7 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
       ledger.map(({ name }) => name),
       names,
     );
-    await migrate(pool);
+    await migrate(pool, migrations);
     const upgradedLedger = (
       await pool.query('SELECT * FROM schema_migrations ORDER BY name')
     ).rows;
@@ -303,7 +309,7 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
       assert.equal(
         checksum,
         createHash('sha256')
-          .update(await readFile('migrations/' + name))
+          .update(await readFile(resolve(migrations, name)))
           .digest('hex'),
       );
     }
@@ -336,7 +342,7 @@ async function checkUpgrade(url: URL, baseline: string, count: 11 | 12) {
         },
       ],
     );
-    await migrate(pool);
+    await migrate(pool, migrations);
     assert.deepEqual(
       (await pool.query('SELECT * FROM schema_migrations ORDER BY name')).rows,
       upgradedLedger,
