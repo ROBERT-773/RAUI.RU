@@ -148,6 +148,9 @@ export const migrationNames = [
   '138_prism.sql',
   '141_optional_listing_point.sql',
   '142_listing_availability.sql',
+  '143_listing_photo_upload_order.sql',
+  '144_draft_photo_refusals.sql',
+  '145_country_utility_details.sql',
 ];
 export async function verifyMigrationPackage(root) {
   const directory = resolve(root, 'apps/api/migrations');
@@ -159,6 +162,7 @@ export async function verifyMigrationPackage(root) {
   const rows = (await readFile(resolve(root, 'migration-sha256.txt'), 'utf8'))
     .trim()
     .split('\n');
+  const digests = [];
   const files = [];
   for (const row of rows) {
     const match = row.match(
@@ -166,6 +170,7 @@ export async function verifyMigrationPackage(root) {
     );
     assert.ok(match, 'Invalid migration checksum manifest');
     const [, hash, file] = match;
+    digests.push(file.slice('apps/api/migrations/'.length) + '|' + hash);
     files.push(file.replace('apps/api/migrations/', ''));
     assert.equal(
       createHash('sha256')
@@ -179,6 +184,11 @@ export async function verifyMigrationPackage(root) {
     files.sort(),
     migrationNames,
     'Complete nonduplicate migration checksum manifest required',
+  );
+  assert.equal(
+    createHash('sha256').update(digests.sort().join('\n')).digest('hex'),
+    'd8b661b4d332fca30df1812ed5cf25a2d0056cffba96124354091de679e53c04',
+    'Migration set must match the reviewed source revision',
   );
 }
 export async function assertLocalPortsFree(ports) {
