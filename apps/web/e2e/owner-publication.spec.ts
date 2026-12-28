@@ -4446,7 +4446,7 @@ test('independent agent reopens an apartment sale draft, revises its preview and
       .getByRole('button', { name: 'Улучшить', exact: true })
       .click();
     const livingArea = activeEditor
-      .getByRole('region', { name: 'Параметры', exact: true })
+      .getByRole('region', { name: 'Характеристики', exact: true })
       .getByLabel(/^Жилая площадь/);
     await expect(livingArea).toBeFocused(saveTimeout);
     await livingArea.fill('24');
