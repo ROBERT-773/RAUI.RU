@@ -383,6 +383,10 @@ body:has(.home-page) .site-utility-inner {
     display: none;
   }
 }
+#home-statistics-choice-slot {
+  /* Keep the consent panel's margins inside the slot instead of moving main. */
+  display: flow-root;
+}
 #home-statistics-choice-slot .visitor-statistics-choice {
   margin-block: 0.625rem;
   width: min(45rem, calc(100% - 2rem));
