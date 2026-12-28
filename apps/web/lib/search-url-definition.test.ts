@@ -411,3 +411,19 @@ test.each([
     ).toEqual(criteria);
   },
 );
+
+test('plot searches drop apartment balconies and keep zoning when restored', () => {
+  const attributes = { land_status: 'ИЖС', loggia: true, balcony: true };
+  for (const category of ['land', 'apartment'] as const) {
+    const definition = { category, dealType: 'sale' as const, attributes };
+    const restored = decodeSearchDefinition(encodeSearchDefinition(definition));
+    if (category === 'land') {
+      expect(restored?.attributes).toEqual({ land_status: 'ИЖС' });
+    } else {
+      expect(restored?.attributes).toMatchObject({
+        loggia: true,
+        balcony: true,
+      });
+    }
+  }
+});

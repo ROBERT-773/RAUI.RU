@@ -101,6 +101,9 @@ export function supportsCountrySearchAttribute(
   code: string,
   category?: string,
 ) {
+  if (category === 'land' && (code === 'balcony' || code === 'loggia')) {
+    return false;
+  }
   if (code === 'country_gas_source') return supportsCountryGasSearch(category);
   return !countryHouseSearchAttributes.has(code) || isCountryHouse(category);
 }
