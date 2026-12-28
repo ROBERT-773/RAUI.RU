@@ -161,6 +161,11 @@ async function proxy(
     isUuid(path[3]) &&
     routeMethod === 'GET' &&
     !request.nextUrl.search;
+  // Public search reads must stay anonymous even when a browser supplies a
+  // same-origin session cookie. The usual origin check below still applies.
+  const publicSearch =
+    routeMethod === 'POST' &&
+    ['v1/search', 'v1/search/map', 'v1/search/selection'].includes(endpoint);
   const publicApartmentPrices =
     routeMethod === 'POST' &&
     path.join('/') === 'v1/analytics/apartment-prices';
@@ -666,6 +671,7 @@ async function proxy(
     (publicSupport && !signedSupportSubmission) ||
     publicListingEvent ||
     firstVisit ||
+    publicSearch ||
     publicApartmentPrices
       ? ['content-type']
       : ['cookie', 'content-type', 'x-csrf-token', 'idempotency-key'];
