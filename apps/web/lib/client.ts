@@ -9,11 +9,15 @@ export async function api<T>(
   path: string,
   method = 'GET',
   body?: unknown,
+  options?: { idempotencyKey?: string },
 ): Promise<T> {
   const response = await fetch('/api/' + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
+      ...(options?.idempotencyKey
+        ? { 'Idempotency-Key': options.idempotencyKey }
+        : {}),
       ...(csrf || sessionStorage.getItem('raui_csrf')
         ? { 'X-CSRF-Token': csrf || sessionStorage.getItem('raui_csrf')! }
         : {}),
