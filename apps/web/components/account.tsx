@@ -19,7 +19,7 @@ interface AccountUser {
   id: string;
   role: string;
   display_name: string;
-  public_id: string;
+  public_id?: string;
   registration_approval_state?: 'pending' | 'approved' | 'rejected';
   registration_approval_reason?: string | null;
 }
@@ -396,12 +396,14 @@ export default function Account() {
     </Button>
   );
   const profileEpoch = identityEpoch.current;
+  const publicId = user.public_id?.trim();
+  const idLine = publicId ? <p>ID: {publicId}</p> : null;
   if (!approved(user) || profileOpen)
     return (
       <>
         <h1>Мой аккаунт</h1>
         <p>{user.display_name}</p>
-        <p>ID: {user.public_id}</p>
+        {idLine}
         {logoutButton}
         {approved(user) && (
           <Button onClick={() => setProfileOpen(false)}>
@@ -420,12 +422,12 @@ export default function Account() {
     <>
       <h1>Мой аккаунт</h1>
       <p>{user.display_name}</p>
-      <p>ID: {user.public_id}</p>
+      {idLine}
       <Link href="/account/listings">Мои объявления</Link>
-      {user.role === 'agent' && <AgentPublicProfile key={user.public_id} />}
+      {user.role === 'agent' && <AgentPublicProfile key={user.id} />}
       {(user.role === 'agent' || user.role === 'agency') && (
         <AgencyPublicProfiles
-          key={user.public_id}
+          key={user.id}
           userId={user.id}
           canCreate={user.role === 'agency'}
         />
@@ -696,7 +698,7 @@ export default function Account() {
           )}
         </>
       )}
-      {tab === 'subscriptions' && <AccountSubscriptions key={user.public_id} />}
+      {tab === 'subscriptions' && <AccountSubscriptions key={user.id} />}
       {tab === 'notifications' && (
         <>
           <label>

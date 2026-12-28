@@ -115,7 +115,18 @@ test('creates the property for the selected active agency', async () => {
   setup();
   const created = vi.fn();
   render(<NewListing onCreated={created} sellerRole="agency" />);
+  const steps = screen.getByRole('list', { name: 'Шаги создания объявления' });
+  expect(steps.tagName).toBe('OL');
+  expect(Array.from(steps.children, (step) => step.textContent)).toEqual([
+    'Сделка',
+    'Расположение',
+    'Характеристики',
+    'Цена и описание',
+  ]);
   await fill('sale', 'agency-1');
+  expect(steps.querySelector('[aria-current="step"]')?.textContent).toBe(
+    'Цена и описание',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
   await waitFor(() => expect(created).toHaveBeenCalledWith('listing-1'));
   expect(api).toHaveBeenCalledWith(

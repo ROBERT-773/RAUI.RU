@@ -303,7 +303,7 @@ export default function NewListing({
         >
           {steps.map((name, index) => (
             <li key={name} aria-current={index === step ? 'step' : undefined}>
-              {index + 1}. {name}
+              {name}
             </li>
           ))}
         </ol>
