@@ -11,18 +11,34 @@ import {
   Module,
   Post,
   BadRequestException,
+  ForbiddenException,
+  Patch,
+  Param,
 } from '@nestjs/common';
 import { z } from 'zod';
 import { GeoModule } from '../geo/geo';
 import { RegionCatalogue } from '../geo/regions';
-import { Public, parse, hash, uuid } from '../../common/security';
+import {
+  CurrentActor,
+  type Actor,
+  Public,
+  parse,
+  hash,
+  uuid,
+} from '../../common/security';
+import { AuditModule } from '../audit/audit';
 import { Database } from '../database/database';
 import {
   PaidPlacementModule,
   PaidPlacementService,
 } from '../commerce/placements';
+import {
+  Organizations,
+  OrganizationsModule,
+} from '../organizations/organizations';
 import { SearchIndex, listingMapping } from './index';
 import {
+  professionalInput,
   searchSchema,
   indexQuery,
   sortSpec,
@@ -85,6 +101,7 @@ export class Search {
     readonly index: SearchIndex,
     readonly paidPlacements: PaidPlacementService,
     readonly regions: RegionCatalogue,
+    readonly organizations: Organizations,
   ) {}
   async publicRows(ids?: string[]) {
     return this.db.rows<PublicRow>(
@@ -92,6 +109,84 @@ export class Search {
         (ids ? ' WHERE id=ANY($1::uuid[])' : ''),
       ids ? [ids] : [],
     );
+  }
+  async ownProfessional(actor: Actor, agencyId?: string) {
+    if (agencyId) {
+      const permission = await this.organizations.permission(
+        actor,
+        agencyId,
+        true,
+      );
+      if (permission.kind !== 'agency') throw new ForbiddenException();
+    } else if (actor.role !== 'agent') throw new ForbiddenException();
+    const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
+    const [profile] = await this.db.rows(
+      `SELECT p.id, p.display_name AS name, p.published_at IS NOT NULL AS published,
+              ARRAY(SELECT r.region_code FROM public_professional_regions r WHERE r.profile_id=p.id ORDER BY r.region_code) AS "regionCodes"
+       FROM public_professional_profiles p WHERE p.${ownerColumn}=$1`,
+      [agencyId ?? actor.id],
+    );
+    return { profile: profile ?? null };
+  }
+  async saveProfessional(actor: Actor, body: unknown, agencyId?: string) {
+    if (!agencyId && actor.role !== 'agent') throw new ForbiddenException();
+    const ownerColumn = agencyId ? 'agency_id' : 'agent_id';
+    const input = parse(professionalInput, body);
+    const regions = [...new Set(input.regionCodes)];
+    for (const region of regions) this.regions.assertConfigured(region);
+    if (input.published && !regions.length)
+      throw new BadRequestException('Select at least one work region');
+    return this.db.transaction(async (sql) => {
+      const {
+        rows: [user],
+      } = await sql.query(
+        `SELECT role, active, registration_approval_state, email_verified_at, phone_verified_at
+         FROM users WHERE id=$1 FOR UPDATE`,
+        [actor.id],
+      );
+      if (
+        !user?.active ||
+        (!agencyId && user.role !== 'agent') ||
+        (input.published &&
+          (user.registration_approval_state !== 'approved' ||
+            !user.email_verified_at ||
+            !user.phone_verified_at))
+      )
+        throw new ForbiddenException();
+      if (agencyId) {
+        const permission = await this.organizations.permission(
+          actor,
+          agencyId,
+          true,
+          sql,
+        );
+        if (permission.kind !== 'agency') throw new ForbiddenException();
+      }
+      const {
+        rows: [profile],
+      } = await sql.query<{ id: string }>(
+        `INSERT INTO public_professional_profiles(${ownerColumn},display_name,published_at)
+         VALUES ($1,$2,CASE WHEN $3 THEN now() END)
+         ON CONFLICT (${ownerColumn}) DO UPDATE SET display_name=EXCLUDED.display_name,
+           published_at=EXCLUDED.published_at RETURNING id`,
+        [agencyId ?? actor.id, input.name, input.published],
+      );
+      if (!profile) throw new Error('Profile save returned no row');
+      await sql.query(
+        'DELETE FROM public_professional_regions WHERE profile_id=$1',
+        [profile.id],
+      );
+      await sql.query(
+        'INSERT INTO public_professional_regions SELECT $1, unnest($2::text[])',
+        [profile.id, regions],
+      );
+      return {
+        id: profile.id,
+        name: input.name,
+        regionCodes: regions,
+        published: input.published,
+      };
+    });
   }
   // Live filter and geographic revalidation ensures stale derived documents never bypass privacy or current filters.
   async eligible(ids: string[], input: SearchInput) {
@@ -457,6 +552,28 @@ export class Search {
 @Controller('v1/search')
 export class SearchController {
   constructor(readonly search: Search) {}
+  @Get('professional-profile') ownProfessional(@CurrentActor() actor: Actor) {
+    return this.search.ownProfessional(actor);
+  }
+  @Patch('professional-profile') saveProfessional(
+    @CurrentActor() actor: Actor,
+    @Body() body: unknown,
+  ) {
+    return this.search.saveProfessional(actor, body);
+  }
+  @Get('professional-profile/agency/:id') agencyProfile(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+  ) {
+    return this.search.ownProfessional(actor, id);
+  }
+  @Patch('professional-profile/agency/:id') saveAgencyProfile(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.search.saveProfessional(actor, body, id);
+  }
   @Public() @Get('sitemap/partitions') partitions() {
     return this.search.sitemapPartitions();
   }
@@ -474,7 +591,7 @@ export class SearchController {
   }
 }
 @Module({
-  imports: [PaidPlacementModule, GeoModule],
+  imports: [PaidPlacementModule, GeoModule, AuditModule, OrganizationsModule],
   controllers: [SearchController],
   providers: [Search, SearchIndex],
   exports: [Search, SearchIndex],

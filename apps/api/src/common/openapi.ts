@@ -14,7 +14,7 @@ import {
   advertisingEventInput,
 } from '../modules/commerce/commerce';
 import { featureInput } from '../modules/commerce/features';
-import { searchSchema } from '../modules/search/contracts';
+import { professionalInput, searchSchema } from '../modules/search/contracts';
 import { z } from 'zod';
 import type {
   OpenAPIObject,
@@ -95,6 +95,8 @@ const bodyContracts: Record<string, z.ZodType> = {
     locality: z.string().max(150).optional(),
     kind: z.enum(['district', 'okrug']).default('district'),
   }),
+  'patch /v1/search/professional-profile': professionalInput,
+  'patch /v1/search/professional-profile/agency/{id}': professionalInput,
   'post /v1/search': searchSchema,
   'post /v1/search/map': searchSchema,
   'post /v1/search/selection': object({
