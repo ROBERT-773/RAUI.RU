@@ -214,7 +214,15 @@ function searchResult(page: Page, path: string, title: string) {
 async function expectServerPhotos(images: Locator, count: number) {
   await expect(images).toHaveCount(count, saveTimeout);
   // A narrow viewport may leave offscreen images outside the lazy load margin.
-  for (let i = 0; i < count; i++) await images.nth(i).scrollIntoViewIfNeeded();
+  // Wait for the visible result. Windows WebKit can stall waiting for stable
+  // animation frames even after the media worker and the image are ready.
+  for (let i = 0; i < count; i++) {
+    const photo = images.nth(i);
+    await photo.evaluate((img) =>
+      img.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
+    await expect(photo).toBeInViewport(saveTimeout);
+  }
   await expect
     .poll(
       () =>

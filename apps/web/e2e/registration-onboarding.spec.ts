@@ -248,10 +248,14 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
       .click();
     await expect(phoneDialog).toBeHidden();
     // No token or local delivery spool is read: neither contact is verified by this test.
+    await secondOwner.clock.install();
     await loginOwner(secondOwner, email, password);
     await expect(
       secondOwner.getByText(/^Регистрация на проверке\. Свои объявления/),
     ).toBeVisible();
+    // Keep the 15 s contact poll from discovering revocation before the
+    // explicit logout in this session. The other two contexts use real time.
+    await secondOwner.clock.pauseAt(Date.now() + 5000);
     await openRegistrationApprovals(staff);
     await staff
       .getByRole('button', {
@@ -311,6 +315,7 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
         exact: true,
       }),
     ).toBeVisible();
+    await secondOwner.clock.resume();
     await continueWithIdentifier(page, email);
     await page.getByLabel('Пароль', { exact: true }).fill(password);
     const rejectedLogin = page.waitForResponse((response) =>
