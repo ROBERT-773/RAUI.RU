@@ -3957,7 +3957,6 @@ test('recovers the first address through the inventory before any draft request 
   context,
   page,
 }, info) => {
-  await page.clock.install();
   await login(page, `agent-${info.project.name}@e2e.test`, 'Кабинет риелтора');
   await openListingCreation(page);
   const form = page.locator('form.listing-wizard');
@@ -3982,18 +3981,27 @@ test('recovers the first address through the inventory before any draft request 
       await route.abort();
     },
   );
-  // Keep the 700 ms autosave from starting while the category loads. A failed
-  // step-zero PUT would be replayed before the address on reconnect.
-  await page.clock.pauseAt(Date.now() + 5000);
   await form.getByRole('button', { name: 'Сдать', exact: true }).click();
   await form
     .getByRole('button', { name: 'Сдать надолго', exact: true })
     .click();
-  await form.getByRole('button', { name: 'Квартира', exact: true }).click();
+  // Disconnect as soon as the real category data arrives. Waiting for UI
+  // stability first can let the 700 ms autosave start a step-zero write.
+  const loaded = page
+    .waitForResponse((response) =>
+      endpoint(response, 'GET', '/api/v1/categories/apartment/attributes'),
+    )
+    .then(async (response) => {
+      expect(response.status()).toBe(200);
+      expect(await response.finished()).toBeNull();
+      await context.setOffline(true);
+    });
+  await Promise.all([
+    loaded,
+    form.getByRole('button', { name: 'Квартира', exact: true }).click(),
+  ]);
   const next = form.getByRole('button', { name: 'Указать адрес' });
   await expect(next).toBeEnabled();
-  await context.setOffline(true);
-  await page.clock.resume();
   await next.click();
   const address = form.getByRole('textbox', { name: 'Адрес', exact: true });
   const value = `Москва, Тверская улица ${randomUUID()}`;
