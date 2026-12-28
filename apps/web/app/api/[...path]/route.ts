@@ -61,6 +61,8 @@ async function proxy(
   context: { params: Promise<{ path: string[] }> },
 ) {
   const { path } = await context.params;
+  // HEAD follows GET permissions. Keep the original method for signing and forwarding.
+  const routeMethod = request.method === 'HEAD' ? 'GET' : request.method;
   const phoneOtpPrefix =
     path.slice(0, 4).join('/') === 'v1/auth/verification/phone';
   const phoneOtpOperation =
@@ -69,9 +71,9 @@ async function proxy(
     path.slice(0, 3).join('/') === 'v1/auth/staff-totp' &&
     !(
       path.length === 4 &&
-      ((path[3] === 'status' && request.method === 'GET') ||
+      ((path[3] === 'status' && routeMethod === 'GET') ||
         (['enroll', 'activate', 'confirm'].includes(path[3] ?? '') &&
-          request.method === 'POST'))
+          routeMethod === 'POST'))
     )
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
@@ -80,43 +82,43 @@ async function proxy(
     !(
       (path.length === 5 &&
         path[4] === 'capabilities' &&
-        request.method === 'GET') ||
-      (path.length === 5 && path[4] === 'otp' && request.method === 'POST') ||
+        routeMethod === 'GET') ||
+      (path.length === 5 && path[4] === 'otp' && routeMethod === 'POST') ||
       (path.length === 6 &&
         path[4] === 'otp' &&
         path[5] === 'confirm' &&
-        request.method === 'POST')
+        routeMethod === 'POST')
     )
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
   const ownOrganizationsRoute =
     path[1] === 'organizations' &&
-    ((path.length === 2 && ['GET', 'POST'].includes(request.method)) ||
+    ((path.length === 2 && ['GET', 'POST'].includes(routeMethod)) ||
       (path.length === 4 &&
         isUuid(path[2]) &&
         path[3] === 'members' &&
-        ['GET', 'PATCH'].includes(request.method)));
+        ['GET', 'PATCH'].includes(routeMethod)));
   const propertyRoute =
     path[1] === 'properties' &&
-    ((path.length === 2 && request.method === 'POST') ||
+    ((path.length === 2 && routeMethod === 'POST') ||
       (path.length === 3 &&
         isUuid(path[2]) &&
-        ['GET', 'PATCH'].includes(request.method)));
+        ['GET', 'PATCH'].includes(routeMethod)));
   const regionsRoute =
     path[1] === 'regions' &&
-    request.method === 'GET' &&
+    routeMethod === 'GET' &&
     (path.length === 2 ||
       (path.length === 4 &&
         /^[a-z][a-z0-9_]{0,49}$/.test(path[2] ?? '') &&
         path[3] === 'filters'));
   const accountRoute =
-    path[1] === 'account' && allowsAccount(path, request.method);
+    path[1] === 'account' && allowsAccount(path, routeMethod);
   const searchRoute =
     path[1] === 'search' &&
-    ((request.method === 'POST' &&
+    ((routeMethod === 'POST' &&
       (path.length === 2 ||
         (path.length === 3 && ['map', 'selection'].includes(path[2] ?? '')))) ||
-      (request.method === 'GET' &&
+      (routeMethod === 'GET' &&
         ((path.length === 3 &&
           [
             'sitemap',
@@ -129,42 +131,42 @@ async function proxy(
             ((path[2] === 'sitemap' && path[3] === 'partitions') ||
               (path[2] === 'professionals' && isUuid(path[3])))))) ||
       (path[2] === 'professional-profile' &&
-        ['GET', 'PATCH'].includes(request.method) &&
+        ['GET', 'PATCH'].includes(routeMethod) &&
         (path.length === 3 ||
           (path.length === 5 && path[3] === 'agency' && isUuid(path[4])))));
   const moderationRoute =
     path[1] === 'admin' &&
     path[2] === 'moderation' &&
-    ((path.length === 3 && request.method === 'GET') ||
+    ((path.length === 3 && routeMethod === 'GET') ||
       (path.length === 5 &&
         isUuid(path[3]) &&
-        ((path[4] === 'materials' && request.method === 'GET') ||
-          (path[4] === 'decision' && request.method === 'POST'))) ||
+        ((path[4] === 'materials' && routeMethod === 'GET') ||
+          (path[4] === 'decision' && routeMethod === 'POST'))) ||
       (path.length === 7 &&
         isUuid(path[3]) &&
         path[4] === 'media' &&
         isUuid(path[5]) &&
         ['thumb', 'small', 'large', 'avif'].includes(path[6] ?? '') &&
-        request.method === 'GET'));
+        routeMethod === 'GET'));
   const staffPermissionsRoute =
     path[1] === 'admin' &&
     path[2] === 'users' &&
-    ((path.length === 3 && request.method === 'GET') ||
+    ((path.length === 3 && routeMethod === 'GET') ||
       (path.length === 5 &&
         path[4] === 'permissions' &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
           path[3] ?? '',
         ) &&
-        ['GET', 'PATCH'].includes(request.method)));
+        ['GET', 'PATCH'].includes(routeMethod)));
   const registrationRoute =
     path[1] === 'admin' &&
     path[2] === 'registration-approvals' &&
-    ((path.length === 3 && request.method === 'GET') ||
-      (path.length === 4 && isUuid(path[3]) && request.method === 'GET') ||
+    ((path.length === 3 && routeMethod === 'GET') ||
+      (path.length === 4 && isUuid(path[3]) && routeMethod === 'GET') ||
       (path.length === 5 &&
         isUuid(path[3]) &&
         path[4] === 'decision' &&
-        request.method === 'POST'));
+        routeMethod === 'POST'));
   if (
     path[0] !== 'v1' ||
     (!staffPermissionsRoute &&
@@ -243,6 +245,7 @@ async function proxy(
   }
 }
 export const GET = proxy,
+  HEAD = proxy,
   POST = proxy,
   PATCH = proxy,
   DELETE = proxy;
