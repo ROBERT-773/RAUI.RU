@@ -1219,6 +1219,23 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
       address: { ...address, regionCode: 'moscow' },
       attributes: { area: 55 },
     };
+    async function expectOwnerQuota(
+      actor: Session,
+      publishedObjects: number,
+      monthlyRemaining: number,
+      remaining: number,
+    ) {
+      assert.deepEqual(
+        await ok('/account/publication-quota', 'GET', undefined, actor),
+        {
+          applies: true,
+          limit: 1,
+          publishedObjects,
+          monthlyRemaining,
+          remaining,
+        },
+      );
+    }
     async function forModeration(actor: Session, key: string) {
       const propertyId = (
         await ok<Entity>(
@@ -1311,10 +1328,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         const published = offers[approvals.findIndex((r) => r.status === 201)]!;
         const pending = offers[approvals.findIndex((r) => r.status === 409)]!;
         expectQuota(approvals.find((r) => r.status === 409)!);
-        assert.deepEqual(
-          await ok('/account/publication-quota', 'GET', undefined, actor),
-          { applies: true, limit: 1, publishedObjects: 1, remaining: 0 },
-        );
+        await expectOwnerQuota(actor, 1, 2, 0);
         const counts = async () =>
           (
             await pool.query(`SELECT
@@ -1376,6 +1390,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         assert.equal((await published.approve()).status, 201);
         assert.deepEqual(await counts(), before);
         await published.pause();
+        await expectOwnerQuota(actor, 0, 2, 1);
         assert.equal((await pending.approve()).status, 201);
       },
     );
@@ -1383,18 +1398,25 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
       'owner quota counts publications in the Moscow calendar month even after pausing',
       async () => {
         const actor = await account('quota-month');
+        await expectOwnerQuota(actor, 0, 3, 1);
         const pending = await forModeration(actor, 'quota-final');
-        // A transition just before the start of the Moscow month must be ignored.
-        await pool.query(
-          `INSERT INTO listing_history(listing_id,actor_id,event,before_data,after_data,created_at)
-        VALUES($1,$2,'moderation.decided','{"status":"moderation"}','{"status":"published"}',
-        (date_trunc('month', statement_timestamp() AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow') - interval '1 second')`,
-          [pending.id, admin.user.id],
-        );
-        for (const key of ['month-one', 'month-two', 'month-three']) {
-          const next = await forModeration(actor, key);
+        for (let count = 1; count <= 3; count++) {
+          const next = await forModeration(actor, 'month-' + count);
           assert.equal((await next.approve()).status, 201);
+          await expectOwnerQuota(actor, 1, 3 - count, 0);
+          if (count === 3)
+            expectQuota(
+              await call(
+                '/properties',
+                'POST',
+                quotaProperty,
+                actor,
+                'quota-both',
+              ),
+              true,
+            );
           await next.pause();
+          await expectOwnerQuota(actor, 0, 3 - count, count === 3 ? 0 : 1);
         }
         expectQuota(await pending.approve(), true);
         expectQuota(
@@ -1407,6 +1429,52 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           ),
           true,
         );
+        await expectOwnerQuota(actor, 0, 0, 0);
+      },
+    );
+    await t.test(
+      'the Moscow month resets the publication counter but not the active listing',
+      async () => {
+        const actor = await account('quota-rollover');
+        const prior = await forModeration(actor, 'quota-prior');
+        // Seed a listing that was still active after three publications last month.
+        await pool.query(
+          `WITH active AS (
+             UPDATE listings SET status='published',published_at=
+               (date_trunc('month',statement_timestamp() AT TIME ZONE 'Europe/Moscow')
+                AT TIME ZONE 'Europe/Moscow') - interval '1 second'
+             WHERE id=$1 RETURNING id,published_at
+           )
+           INSERT INTO listing_history(listing_id,actor_id,event,before_data,after_data,created_at)
+           SELECT id,$2,'moderation.decided','{"status":"moderation"}','{"status":"published"}',
+             published_at - n * interval '1 day'
+           FROM active CROSS JOIN generate_series(0,2) AS n`,
+          [prior.id, admin.user.id],
+        );
+        await expectOwnerQuota(actor, 1, 3, 0);
+        expectQuota(
+          await call(
+            '/properties',
+            'POST',
+            quotaProperty,
+            actor,
+            'quota-rollover-blocked',
+          ),
+        );
+        await prior.pause();
+        await expectOwnerQuota(actor, 0, 3, 1);
+        // Moscow midnight is still the previous UTC day. It counts in the new month.
+        await pool.query(
+          `INSERT INTO listing_history(listing_id,actor_id,event,before_data,after_data,created_at)
+           VALUES($1,$2,'moderation.decided','{"status":"moderation"}','{"status":"published"}',
+             date_trunc('month',statement_timestamp() AT TIME ZONE 'Europe/Moscow')
+             AT TIME ZONE 'Europe/Moscow')`,
+          [prior.id, admin.user.id],
+        );
+        await expectOwnerQuota(actor, 0, 2, 1);
+        const next = await forModeration(actor, 'quota-next');
+        assert.equal((await next.approve()).status, 201);
+        await expectOwnerQuota(actor, 1, 1, 0);
       },
     );
     await t.test(
@@ -1437,15 +1505,25 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
           const next = await forModeration(actor, key);
           assert.equal((await next.approve()).status, 201);
         }
-        assert.deepEqual(
-          await ok('/account/publication-quota', 'GET', undefined, actor),
-          {
-            applies: false,
-            limit: null,
-            publishedObjects: null,
-            remaining: null,
-          },
-        );
+        const agency = await account('quota-agency', 'agency');
+        const developer = await account('quota-developer', 'developer');
+        for (const professional of [actor, agency, developer, admin]) {
+          assert.deepEqual(
+            await ok(
+              '/account/publication-quota',
+              'GET',
+              undefined,
+              professional,
+            ),
+            {
+              applies: false,
+              limit: null,
+              publishedObjects: null,
+              remaining: null,
+              monthlyRemaining: null,
+            },
+          );
+        }
       },
     );
     await t.test(

@@ -416,6 +416,52 @@ export function enrichOpenApi(document: OpenAPIObject) {
           },
         };
       }
+      if (operationId === 'get /v1/account/publication-quota') {
+        operation.responses['200'] = {
+          description:
+            'Owner publication quota. Numeric fields are null for other roles.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: [
+                  'applies',
+                  'limit',
+                  'publishedObjects',
+                  'remaining',
+                  'monthlyRemaining',
+                ],
+                properties: {
+                  applies: { type: 'boolean' },
+                  limit: {
+                    type: 'integer',
+                    nullable: true,
+                    description: 'Active listing limit',
+                  },
+                  publishedObjects: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 0,
+                  },
+                  remaining: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 0,
+                    description: 'Available now after applying both limits',
+                  },
+                  monthlyRemaining: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 0,
+                    description:
+                      'Unused publications in the current Moscow calendar month',
+                  },
+                },
+              },
+            },
+          },
+        };
+      }
       if (operationId === 'get /v1/search/professionals/{id}') {
         operation.responses['200'] = {
           description:
