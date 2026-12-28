@@ -41,6 +41,7 @@ type Profile = ProfessionalFields & {
   name: string;
   regionCodes: string[];
   published: boolean;
+  visible?: boolean;
   profileVersion?: string;
   imageId?: string | null;
   experienceYears?: number | null;
@@ -383,7 +384,11 @@ function ProfileEditor({
             setProfile({ ...profile, published });
             setRecovery('conflict');
             setStatus(
-              published ? 'Профиль уже опубликован.' : 'Публикация снята.',
+              published
+                ? latest.profile.visible === false
+                  ? 'Настройка сохранена. Проверьте условия показа профиля.'
+                  : 'Профиль уже опубликован.'
+                : 'Публикация снята.',
             );
           }
           return;
@@ -394,7 +399,13 @@ function ProfileEditor({
       setRecovery(null);
       setProfile(updated);
       window.dispatchEvent(new Event('raui-profile-saved'));
-      setStatus(published ? 'Профиль опубликован.' : 'Публикация снята.');
+      setStatus(
+        published
+          ? updated.visible === false
+            ? 'Настройка сохранена. Проверьте условия показа профиля.'
+            : 'Профиль опубликован.'
+          : 'Публикация снята.',
+      );
     } catch (failure) {
       if (!mounted.current) return;
       if (failure instanceof ApiError && failure.status === 401) denyAccess();
@@ -564,7 +575,7 @@ function ProfileEditor({
         <EditorGroup compact={compact} label="Сертификаты">
           <ProfessionalCertificates
             records={professionalCertificates(profile)}
-            profilePublished={profile.published}
+            profilePublished={profile.published && profile.visible !== false}
             path={path}
             busy={saving}
             status={certificateStatus}
@@ -1078,7 +1089,9 @@ function ProfileEditor({
             <div className={profileStyles.publication}>
               <p>
                 {profile?.published
-                  ? 'Профиль виден в каталоге'
+                  ? profile.visible === false
+                    ? 'Публикация включена, но профиль пока не виден. Проверьте регионы работы и подтверждение контактов.'
+                    : 'Профиль виден в каталоге'
                   : 'Профиль скрыт в каталоге'}
               </p>
               {!profile?.published && imageUnavailable && !pendingPhoto && (
@@ -1143,14 +1156,14 @@ function ProfileEditor({
           {privateSetup && profile && (
             <Link href="/account">Вернуться к обзору</Link>
           )}
-          {profile?.published && (
+          {profile?.published && profile.visible !== false && (
             <Link href={'/professionals/' + profile.id}>
               Открыть публичный профиль
             </Link>
           )}
         </form>
       )}
-      {ready && agency && profile?.published && (
+      {ready && agency && profile?.published && profile.visible !== false && (
         <AgencyPublicInventory
           key={'inventory-' + profile.id}
           profileId={profile.id}

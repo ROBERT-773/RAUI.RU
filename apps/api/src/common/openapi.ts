@@ -146,7 +146,7 @@ import {
   activeEditUploadSchema,
   mediaKindInput,
   photoRotationInput,
-  listingUploadSchema,
+  draftUploadSchema,
 } from '../modules/media/media';
 import { photoOrderInput } from '../modules/media/photo-order';
 import { photoScenes } from '../modules/media/photo-scene';
@@ -891,7 +891,7 @@ const bodyContracts: Record<string, z.ZodType> = {
       'rented',
     ]),
   }),
-  'post /v1/media': listingUploadSchema,
+  'post /v1/media': draftUploadSchema,
   'post /v1/media/active-edit/{id}': activeEditUploadSchema,
   'put /v1/media/listing/{id}/photo-order': photoOrderInput,
   'put /v1/media/listing/{id}/photo/{photoId}/rotation': photoRotationInput,
@@ -3174,7 +3174,13 @@ export function enrichOpenApi(document: OpenAPIObject) {
                       applies: { type: 'boolean', enum: [true] },
                       limit: { type: 'integer', enum: [1] },
                       publishedObjects: { type: 'integer', minimum: 0 },
-                      remaining: { type: 'integer', minimum: 0, maximum: 1 },
+                      remaining: {
+                        type: 'integer',
+                        minimum: 0,
+                        maximum: 1,
+                        description:
+                          'Effective capacity constrained by both unexpired active publications and the Moscow calendar month.',
+                      },
                       monthly: {
                         type: 'object',
                         additionalProperties: false,

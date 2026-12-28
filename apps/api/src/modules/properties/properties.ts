@@ -1,4 +1,8 @@
 import {
+  PublicationQuotas,
+  PublicationQuotaModule,
+} from '../listings/publication-quota';
+import {
   Controller,
   Get,
   Post,
@@ -153,6 +157,7 @@ export class Properties {
     private readonly geo: Geo,
     private readonly audit: Audit,
     private readonly idem: Idempotency,
+    private readonly quotas: PublicationQuotas,
   ) {}
   async access(
     actor: Actor,
@@ -256,7 +261,10 @@ export class Properties {
       'property.create',
       key,
       input,
-      (sql) => this.createWithSql(actor, input, sql),
+      async (sql) => {
+        await this.quotas.assertCanCreate(sql, actor.id);
+        return this.createWithSql(actor, input, sql);
+      },
       async (sql) => {
         if (input.organizationId)
           await this.orgs.permission(actor, input.organizationId, false, sql);
@@ -475,7 +483,12 @@ export class PropertyController {
   }
 }
 @Module({
-  imports: [OrganizationsModule, CatalogModule, GeoModule],
+  imports: [
+    OrganizationsModule,
+    CatalogModule,
+    GeoModule,
+    PublicationQuotaModule,
+  ],
   controllers: [PropertyController],
   providers: [Properties, Idempotency],
   exports: [Properties],

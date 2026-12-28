@@ -120,6 +120,9 @@ export class RegionCatalogue {
       throw invalid();
     }
   }
+  codes() {
+    return Array.from(this.regions.keys());
+  }
   list() {
     return structuredClone(
       Array.from(this.regions.values()).map((region) => ({
@@ -224,4 +227,11 @@ export class RegionsController {
   filters(@Param('code') code: string) {
     return this.catalogue.filters(code);
   }
+}
+
+let configured: RegionCatalogue | undefined;
+export function configuredRegions() {
+  return (configured ??= new RegionCatalogue(
+    loadRegionDocuments(join(__dirname, '../../config/regions')),
+  ));
 }

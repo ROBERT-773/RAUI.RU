@@ -7,7 +7,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { enrichOpenApi } from './common/openapi';
 import { INestApplication } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
-import { json } from 'express';
+import { json, raw } from 'express';
 import helmet from 'helmet';
 import { ApiErrors } from './common/http';
 import { loadConfig } from './config';
@@ -60,6 +60,16 @@ export function configure(app: INestApplication) {
   app.use(
     '/v1/auth/organization-email-invitations/validate',
     json({ limit: '1kb' }),
+  );
+  const photoBytes = raw({
+    type: 'application/octet-stream',
+    limit: 10 * 1024 * 1024 + 4096,
+    inflate: false,
+  });
+  app.use((req: Request, res: Response, next: NextFunction) =>
+    req.method === 'POST' && req.path === '/v1/media'
+      ? photoBytes(req, res, next)
+      : next(),
   );
   app.use(json({ limit: '15mb' }));
   app.useGlobalFilters(new ApiErrors());

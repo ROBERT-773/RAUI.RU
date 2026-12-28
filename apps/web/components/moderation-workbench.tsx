@@ -639,11 +639,14 @@ export default function ModerationWorkbench() {
           <h3>Фотографии</h3>
           <p>Готовых фотографий: {readyPhotoCount}.</p>
           {!materials.activeEdit &&
-            (readyPhotoCount < 5 || readyPhotoCount > 21) && (
-              <p>Для одобрения нужно от 5 до 21 готовой фотографии.</p>
+            (readyPhotoCount < 3 || readyPhotoCount > 21) && (
+              <p>Для одобрения нужно от 3 до 21 готовой фотографии.</p>
             )}
           <ListingExternalMediaLinks media={materials.listing.externalMedia} />
-          {materials.media.some(({ state }) => state !== 'ready') && (
+          {materials.media.some(
+            ({ state, kind }) =>
+              state !== 'ready' && !(kind === 'photo' && state === 'failed'),
+          ) && (
             <p>
               Для одобрения обработка всех загруженных файлов должна завершиться
               успешно.

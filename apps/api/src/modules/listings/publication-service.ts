@@ -209,7 +209,7 @@ export class ListingPublications {
       sql,
       proposed,
       { ...seller, session_id: '' },
-      origin.kind === 'feed' ? 1 : 5,
+      origin.kind === 'feed' ? 1 : 3,
     );
     await this.trust.checkPublication(sql, before.id);
     const [clock] = await this.db.rows<{ at: Date }>(

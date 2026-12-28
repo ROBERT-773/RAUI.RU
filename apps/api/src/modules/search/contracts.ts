@@ -180,7 +180,6 @@ const existingAttributeFilters = [
   'rooms',
   'room_layout',
   'area',
-  'land_area',
   'floor',
   'floors',
   'building_year',
@@ -268,9 +267,14 @@ const accessibilityFilters = Object.fromEntries(
   (typeof accessibilitySearchCodes)[number],
   typeof availableAccessibilityFeature
 >;
+const saleAttributeFilters = {
+  land_area: range,
+  land_status: z.string().min(1).max(150),
+  automatic_gates: z.boolean(),
+};
 const confirmedAttributeFilterSchema = {
   window_view: z.string().min(1).max(150),
-  land_status: z.string().min(1).max(150),
+  ...saleAttributeFilters,
   electricity: z.boolean(),
   gas_supply: z.boolean(),
   water_supply: z.boolean(),
@@ -339,6 +343,7 @@ const attributes = z
     properties: Object.fromEntries(
       Object.entries({
         ...roomSearchAttributeSchemas,
+        ...saleAttributeFilters,
         ...countryHouseFilters,
         country_gas_source: countryGasSource,
         ...parkingFilters,

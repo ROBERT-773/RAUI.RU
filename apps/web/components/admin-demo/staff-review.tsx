@@ -218,6 +218,7 @@ export function StaffReview({
                 type="button"
                 className="rd-item"
                 key={entry.id}
+                data-case-id={entry.id}
                 disabled={busy}
                 aria-current={row?.id === entry.id ? 'true' : undefined}
                 onClick={() => {
@@ -376,7 +377,7 @@ function Material({
         ? ' / сутки'
         : '';
   return (
-    <div className="rd-review">
+    <div className="rd-review" data-case-id={data.caseId}>
       <div className="rd-card rd-property">
         <div className="rd-row rd-proptitle">
           <h2>{title}</h2>

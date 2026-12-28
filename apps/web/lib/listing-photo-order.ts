@@ -30,3 +30,23 @@ export function hasReadyPreview(file: ListingFile) {
 export function readyListingPhotos(files: ListingFile[]) {
   return files.filter((file) => file.kind === 'photo' && hasReadyPreview(file));
 }
+
+export function mediaReadyForModeration(media: ListingFile[]) {
+  const count = readyListingPhotos(media).length;
+  return (
+    count >= 3 &&
+    count <= 21 &&
+    media.every(
+      (file) =>
+        (file.kind === 'photo' && file.state === 'failed') ||
+        hasReadyPreview(file),
+    )
+  );
+}
+export function photoHint(count: number) {
+  return count < 3
+    ? `Для публикации нужно минимум 3 прошедших проверку фото. Прошло: ${count}. Не хватает: ${3 - count}.`
+    : count < 5
+      ? `Проверку прошли ${count} фото. Для публикации этого достаточно. Рекомендуем добавить ещё ${5 - count} фото.`
+      : '';
+}

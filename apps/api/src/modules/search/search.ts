@@ -489,11 +489,13 @@ export class Search {
         nameParts: ProfessionalNameParts | null;
         experienceYears?: number | null;
         published: boolean;
+        visible: boolean;
         regionCodes: string[];
         imageId: string | null;
       }
     >(
       `SELECT p.id, p.image_id AS "imageId", p.display_name AS name, (p.published_at IS NOT NULL ${owner ? `AND ${ownerPublished}` : ''}) AS published,
+              p.id IN (SELECT p.id ${visibleProfessionals}) AS visible,
               CASE WHEN p.name_first IS NOT NULL
                 THEN jsonb_build_object('lastName',p.name_last,'firstName',p.name_first,'middleName',p.name_middle)
               END AS "nameParts",
@@ -933,6 +935,7 @@ export class Search {
     page: unknown = undefined,
     requestedDeal: unknown = undefined,
   ) {
+    if (!z.uuid().safeParse(id).success) throw new NotFoundException();
     const pageNumber = parse(professionalPageInput, page);
     const pageSize = 12;
     const regionCode = parse(regionCodeSchema.optional(), region);
@@ -1011,7 +1014,7 @@ export class Search {
          ) item
        ) listings ON true`,
       [
-        parse(z.uuid(), id),
+        id,
         regionCode ?? null,
         (pageNumber - 1) * pageSize,
         pageSize,

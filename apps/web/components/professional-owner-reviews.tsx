@@ -377,6 +377,7 @@ export default function ProfessionalOwnerReviews({
     imageId?: string | null;
     name: string;
     published: boolean;
+    visible?: boolean;
     showRating?: boolean;
   } | null;
   agency: boolean;
@@ -457,7 +458,9 @@ export default function ProfessionalOwnerReviews({
           <div className={s.identity}>
             <h2>{profile.name}</h2>
             <span className={s.visibility}>
-              {profile.published ? 'Опубликовано' : 'Не опубликовано'}
+              {profile.published && profile.visible !== false
+                ? 'Опубликовано'
+                : 'Не опубликовано'}
             </span>
             <a className={s.ratingSummary} href={'#' + reviewRegion}>
               {data?.rating != null && (
@@ -505,7 +508,7 @@ export default function ProfessionalOwnerReviews({
                   {expanded ? 'Свернуть отзывы' : 'Все отзывы'}
                 </button>
               )}
-              {profile.published && (
+              {profile.published && profile.visible !== false && (
                 <Link
                   href={
                     '/professionals/' + profile.id + '#professional-reviews'

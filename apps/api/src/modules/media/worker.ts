@@ -126,6 +126,7 @@ export class MediaWorker {
         bytes,
         kind,
         heartbeat,
+        { gallery: true },
       );
       await this.finish(
         job,

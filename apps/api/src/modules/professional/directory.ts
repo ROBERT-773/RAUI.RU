@@ -1,3 +1,4 @@
+import { configuredProfessionalRegion } from './public-profile-visibility';
 import { z } from 'zod';
 import { regionCodeSchema } from '../geo/regions';
 import { publicHttpsUrl } from '../listings/external-media';
@@ -158,6 +159,6 @@ export function professionalDetails(ownProfile = false) {
   COALESCE((SELECT jsonb_agg(jsonb_build_object('regionCode',r.region_code,'name',d.name)
                             ORDER BY r.region_code,d.name)
             FROM public_professional_regions r
-            CROSS JOIN LATERAL unnest(r.district_names) AS d(name) WHERE r.profile_id=p.id),
+            CROSS JOIN LATERAL unnest(r.district_names) AS d(name) WHERE r.profile_id=p.id ${ownProfile ? '' : 'AND ' + configuredProfessionalRegion}),
            '[]'::jsonb) AS districts`;
 }

@@ -1,3 +1,4 @@
+import { PublicationQuotas, PublicationQuotaModule } from './publication-quota';
 import { requireFreeListingDraftSlot } from './draft-limit';
 import { analyticsUtcDay, listingMetrics } from '../analytics/listing-metrics';
 import { listingPhotoOrder } from '../media/photo-order';
@@ -448,6 +449,7 @@ export class Listings {
     private readonly media: Media,
     private readonly audit: Audit,
     private readonly idem: Idempotency,
+    private readonly quotas: PublicationQuotas,
   ) {}
   /** Internal capture at the authoritative public-policy query, in caller's transaction. */
   async publicPriceSnapshot(id: string, sql: Sql, capturedAt: Date) {
@@ -482,6 +484,7 @@ export class Listings {
       key,
       input,
       async (sql) => {
+        await this.quotas.assertCanCreate(sql, actor.id);
         if ('formDraft' in input) {
           const [draft] = await this.db.rows<{
             version: number;
@@ -1330,7 +1333,7 @@ export class Listings {
     );
     return {
       usePropertyCaption: Boolean(source && source.kind !== 'feed'),
-      minimumPhotos: source?.kind === 'feed' ? (1 as const) : (5 as const),
+      minimumPhotos: source?.kind === 'feed' ? (1 as const) : (3 as const),
       requireUtilities: source?.requires_utilities === true,
       strict:
         source?.kind !== 'feed' &&
@@ -1653,7 +1656,7 @@ export class Listings {
     proposed: Listing,
     proposedProperty: Property,
     revision: ActiveEditRevision,
-    minimumPhotos: 1 | 5,
+    minimumPhotos: 1 | 3,
     decision?: { caseId: string; reason: string },
   ) {
     const propertyId = await this.applyActiveProperty(
@@ -1879,7 +1882,7 @@ export class Listings {
     sql: Sql,
     listing: Listing,
     actor: Actor,
-    minimumPhotos: 1 | 5 = 5,
+    minimumPhotos: 1 | 3 = 3,
   ) {
     this.validateOfferContent(listing);
     const property = await this.properties.access(
@@ -2640,6 +2643,7 @@ export class ListingController {
 @Module({
   imports: [
     ListingAccessModule,
+    PublicationQuotaModule,
     PropertiesModule,
     OrganizationsModule,
     MediaModule,

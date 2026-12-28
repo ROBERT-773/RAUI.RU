@@ -94,7 +94,10 @@ export class PublicationQuotas {
       applies: true,
       limit,
       publishedObjects,
-      remaining: Math.max(0, limit - publishedObjects),
+      remaining: Math.max(
+        0,
+        Math.min(limit - publishedObjects, monthlyLimit - used),
+      ),
       monthly: {
         limit: monthlyLimit,
         used,
@@ -102,6 +105,13 @@ export class PublicationQuotas {
         resetsAt: current.resets_at.toISOString(),
       },
     };
+  }
+
+  // Run only for new idempotency keys. A successful retry must return the
+  // original result even if the owner has used their quota since then.
+  async assertCanCreate(sql: Sql, sellerId: string) {
+    const current = await this.lockSeller(sql, sellerId, true);
+    await this.assertCapacity(sql, current, null, null);
   }
 
   async lockSeller(
@@ -130,10 +140,12 @@ export class PublicationQuotas {
   async assertCapacity(
     sql: Sql,
     current: PublicationSeller,
-    listingId: string,
-    decisionAt: Date,
+    listingId: string | null,
+    decisionAt: Date | null,
   ): Promise<void> {
     if (current.role !== 'owner') return;
+    const at =
+      decisionAt === null ? 'statement_timestamp()' : '$3::timestamptz';
     const [count] = await this.db.rows<{
       published_objects: string;
       already_published: boolean;
@@ -141,25 +153,27 @@ export class PublicationQuotas {
     }>(
       `SELECT COUNT(*) AS published_objects,
         COALESCE(bool_or(id=$2::uuid),false) AS already_published,
-        ${monthlyUsage('$3::timestamptz').count} AS monthly_publications
+        ${monthlyUsage(at).count} AS monthly_publications
        FROM listings WHERE seller_id=$1 AND status='published'
-         AND listing_publication_expires_at(published_at) > $3`,
-      [current.id, listingId, decisionAt],
+         AND listing_publication_expires_at(published_at) > ${at}`,
+      decisionAt === null
+        ? [current.id, listingId]
+        : [current.id, listingId, decisionAt],
       sql,
     );
     if (count!.already_published) return;
+    if (Number(count!.monthly_publications) >= monthlyLimit)
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
+        message: 'Достигнут лимит: три публикации в календарный месяц.',
+      });
     if (Number(count!.published_objects) >= limit)
       throw new ConflictException({
         statusCode: 409,
         code: 'OWNER_PUBLICATION_QUOTA_EXCEEDED',
         message:
           'Разрешено одно активное объявление. Приостановите действующее объявление перед новой публикацией.',
-      });
-    if (Number(count!.monthly_publications) >= monthlyLimit)
-      throw new ConflictException({
-        statusCode: 409,
-        code: 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
-        message: 'Достигнут лимит: три публикации в календарный месяц.',
       });
   }
 }

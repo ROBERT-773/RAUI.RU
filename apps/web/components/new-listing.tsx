@@ -52,7 +52,12 @@ import {
 import { mayPublishForAgency } from '../lib/listing-permissions';
 import AuthSkyline from './auth-skyline';
 import { useBeforeUnload } from '../lib/use-before-unload';
-import { api, ApiError, ListingDraftLimitError } from '../lib/client';
+import {
+  api,
+  ApiError,
+  ListingDraftLimitError,
+  PublicationQuotaError,
+} from '../lib/client';
 import {
   clearLocalListingDraft,
   listingFormWithoutMedia,
@@ -301,6 +306,8 @@ function draftTimestamp(previous = 0) {
 
 export default function NewListing({
   onCreated,
+  onQuotaDenied,
+  capacityAvailable,
   children,
   inventory = false,
   hideComposer = false,
@@ -319,6 +326,8 @@ export default function NewListing({
   disabled = false,
 }: {
   onCreated: (id: string) => void;
+  onQuotaDenied?: () => void;
+  capacityAvailable?: boolean;
   children?: ReactNode;
   inventory?: boolean;
   hideComposer?: boolean;
@@ -614,7 +623,13 @@ export default function NewListing({
   useEffect(() => {
     allowed.current = !disabled && !readOnly;
   }, [disabled, readOnly]);
-  const [error, setError] = useState('');
+  const [formFailure, setError] = useState<string | PublicationQuotaError>('');
+  const error =
+    formFailure instanceof PublicationQuotaError
+      ? capacityAvailable
+        ? ''
+        : formFailure.message
+      : formFailure;
   const attempt = useRef<Attempt | undefined>(undefined);
   const saving = useRef(false);
   const backgroundDraftSave =
@@ -1043,6 +1058,21 @@ export default function NewListing({
           return;
         base = saved;
         draft = { ...latest, step: nextStep };
+        // The address is durable. Checkpoint the cursor locally and let the
+        // normal autosave combine it with the first edits on the next step.
+        if (
+          step === 1 &&
+          nextStep === 2 &&
+          addressChecked &&
+          !pendingWrite.current &&
+          !mediaRecovery.current &&
+          !latest.externalMedia &&
+          sameListingForm(latest, saved.form) &&
+          rememberForm(draft)
+        ) {
+          setStep(nextStep);
+          return;
+        }
         if (!navigator.onLine && rememberForm(draft)) {
           setStep(nextStep);
           return;
@@ -1164,6 +1194,7 @@ export default function NewListing({
     for (const field of visibleDefinitions) {
       if (!['building_year', 'building_type', 'floors'].includes(field.code))
         continue;
+      if (category === 'townhouse' && field.code === 'floors') continue;
       const current = attributes[field.code]?.trim();
       if (current && !(changed && houseAutofill[field.code] === current))
         continue;
@@ -1390,7 +1421,10 @@ export default function NewListing({
       completed
     )
       return;
-    const timer = setTimeout(lookupWhileTyping, 650);
+    const timer = setTimeout(
+      lookupWhileTyping,
+      address.trim().length >= 7 ? 300 : 650,
+    );
     return () => clearTimeout(timer);
   }, [
     step,
@@ -1743,7 +1777,21 @@ export default function NewListing({
             saving.current = true;
             base = saved;
           }
-          const { id, version } = await persistDraft(base);
+          // Only the acknowledgement awaited by this click can replace its PUT.
+          // Edits, unresolved writes and recovery still use the normal save path.
+          const confirmed =
+            background &&
+            base &&
+            base.id === pendingDraftId.current &&
+            base.version > 0 &&
+            base.version === knownDraftVersion.current &&
+            !pendingWrite.current &&
+            !mediaRecovery.current &&
+            !draftConflict &&
+            !autoSavePaused &&
+            sameListingForm(base.form, formData);
+          const { id, version } =
+            base && confirmed ? base : await persistDraft(base);
           current.draft = { id, version };
         } catch (failure) {
           if (mounted.current) {
@@ -1785,6 +1833,14 @@ export default function NewListing({
       }
     } catch (error) {
       if (!mounted.current) return;
+      if (error instanceof PublicationQuotaError) {
+        // This denial did not consume the saved form or its version.
+        attempt.current = undefined;
+        setLocked(false);
+        setError(error);
+        onQuotaDenied?.();
+        return;
+      }
       if (error instanceof ApiError && [404, 409].includes(error.status)) {
         handleDraftError(error);
         return;
@@ -2571,6 +2627,11 @@ export default function NewListing({
       {standalone && draftListMessage && (
         <p role="status">{draftListMessage}</p>
       )}
+      {useCreationLayout && selectedAgency?.kind === 'agency' && (
+        <p className={wizardStyles.selectionSummary} aria-live="polite">
+          <strong>От имени агентства «{selectedAgency.name}»</strong>
+        </p>
+      )}
       {!completed && !locked && !canRepresentAgency && organizationId && (
         <div>
           <p>
@@ -2956,22 +3017,6 @@ export default function NewListing({
               <span tabIndex={-1}>Расположение</span>
             </legend>
             <p>Адрес закрепится за объявлением при переходе к фотографиям.</p>
-            {step === 1 && !locked && !busy && !disabled && !sessionExpired && (
-              <ListingCurrentLocation
-                key={locationRevision}
-                hasAddress={Boolean(
-                  address.trim() || locality.trim() || longitude || latitude,
-                )}
-                regionOptions={regionOptions}
-                onSelect={applyLocatedAddress}
-                onSelectPoint={({ latitude, longitude }) => {
-                  clearAddressSuggestion();
-                  setLatitude(String(Number(latitude.toFixed(6))));
-                  setLongitude(String(Number(longitude.toFixed(6))));
-                  markFormChanged();
-                }}
-              />
-            )}
             {!useCreationLayout && locationFields}
             <RequiredCard
               enabled={useCreationLayout}
@@ -3070,6 +3115,11 @@ export default function NewListing({
                               setSelectedAddress(match);
                               const suggested: Record<string, string> = {};
                               for (const field of definitions ?? []) {
+                                if (
+                                  category === 'townhouse' &&
+                                  field.code === 'floors'
+                                )
+                                  continue;
                                 const value = match.houseHints?.[field.code];
                                 if (
                                   value == null ||
@@ -3216,6 +3266,22 @@ export default function NewListing({
                 )}
               </div>
             </RequiredCard>
+            {step === 1 && !locked && !busy && !disabled && !sessionExpired && (
+              <ListingCurrentLocation
+                key={locationRevision}
+                hasAddress={Boolean(
+                  address.trim() || locality.trim() || longitude || latitude,
+                )}
+                regionOptions={regionOptions}
+                onSelect={applyLocatedAddress}
+                onSelectPoint={({ latitude, longitude }) => {
+                  clearAddressSuggestion();
+                  setLatitude(String(Number(latitude.toFixed(6))));
+                  setLongitude(String(Number(longitude.toFixed(6))));
+                  markFormChanged();
+                }}
+              />
+            )}
             {step === 1 && !completed && (
               <ListingPointPicker
                 region={region}
@@ -3465,7 +3531,7 @@ export default function NewListing({
                       ? 'Сохранить отдельным черновиком'
                       : 'Сохранить в черновики'}
                   </button>
-                  {(activeDraft || locallySaved) && (
+                  {!standalone && (activeDraft || locallySaved) && (
                     <button
                       type="button"
                       disabled={busy || autoSaving || disabled}

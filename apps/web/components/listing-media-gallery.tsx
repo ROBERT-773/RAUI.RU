@@ -1,3 +1,4 @@
+import { ReplacePhoto } from './draft-photo-refusals';
 import Image from 'next/image';
 import { GripVertical, ImageIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -119,9 +120,16 @@ function GalleryThumbnail({
   }, [ready, attempt]);
   const orientation = item.rotation ? '?rotation=' + item.rotation : '';
   const src = privatePreview ?? '/api/v1/media/' + item.id + '/';
+  const thumb = item.variants?.thumb;
+  const compact =
+    thumb &&
+    typeof thumb === 'object' &&
+    'width' in thumb &&
+    thumb.width === 240;
   // Keep the same authenticated base for revisions that are not public yet.
-  const thumbnail =
-    attempt !== 'retry'
+  const thumbnail = compact
+    ? src + (attempt === 'retry' ? 'small' : 'thumb') + orientation
+    : attempt !== 'retry'
       ? src + 'small' + orientation
       : item.variants?.thumb
         ? src + 'thumb' + orientation
@@ -264,11 +272,13 @@ export default function ListingMediaGallery({
   media,
   category,
   photoCount,
+  showPhotoStatus = true,
   refreshNeeded,
   editable,
   removalDisabled,
   photoActionsDisabled = removalDisabled,
   onRemove,
+  onReplaceFailed,
   onAddPhotos,
   onAddFloorPlan,
   onOrder,
@@ -284,6 +294,7 @@ export default function ListingMediaGallery({
   category?: string | undefined;
   localFiles?: Record<string, File>;
   photoCount: number;
+  showPhotoStatus?: boolean;
   refreshNeeded: boolean;
   editable: boolean;
   removalDisabled: boolean;
@@ -291,6 +302,7 @@ export default function ListingMediaGallery({
   onAddPhotos?: (files: File[]) => void;
   onAddFloorPlan?: (files: File[]) => void;
   onRemove: (item: Media) => void;
+  onReplaceFailed?: (item: Media, file: File) => void;
   onOrder?: (ids: string[]) => void;
   onCover?: (ids: string[]) => void;
   onRotate?: (item: Media, rotation: number) => void;
@@ -386,7 +398,8 @@ export default function ListingMediaGallery({
   ).length;
   const processingCount = photographs.filter(isProcessing).length;
   const pending = processingCount > 0 || failedCount > 0;
-  const missing = photoCount < 5 && (!uploadFirst || photoCount > 0);
+  const missing =
+    readyCount < 3 && !processingCount && !uploadFirst && !failedCount;
   return (
     <section
       aria-label="Файлы объявления"
@@ -407,10 +420,12 @@ export default function ListingMediaGallery({
             {editable && uploadPhotos && <span aria-hidden="true"> *</span>}
           </h3>
         )}
-        <p className={styles.photoCount} aria-live="polite">
-          {cleanGallery && 'Фото · '}
-          <span>{photoCount} из 21</span>
-        </p>
+        {showPhotoStatus && (
+          <p className={styles.photoCount} aria-live="polite">
+            {cleanGallery && 'Фото · '}
+            <span>{photoCount} из 21</span>
+          </p>
+        )}
         {!cleanGallery && photoCount === 0 && (
           <p className={styles.photoTip}>
             {residential
@@ -419,22 +434,27 @@ export default function ListingMediaGallery({
           </p>
         )}
       </div>
-      {(pending || missing || planCount > 0 || analysing) && (
+      {((showPhotoStatus && (pending || missing)) ||
+        planCount > 0 ||
+        analysing) && (
         <div className={styles.gallerySummary}>
-          <p aria-live="polite">
-            {pending && <>Готовые фото: {readyCount}.</>}
-            {missing && <> Не хватает фото для модерации: {5 - photoCount}.</>}
-            {processingCount > 0 && (
-              <> В очереди или обработке: {processingCount}.</>
-            )}
-            {failedCount > 0 && (
-              <>
-                {' '}
-                Не обработано фото: {failedCount}. Для отправки на модерацию все
-                фото должны быть готовы.
-              </>
-            )}
-          </p>
+          {showPhotoStatus && (
+            <p aria-live="polite">
+              {pending && <>Готовые фото: {readyCount}.</>}
+              {missing && (
+                <> Не хватает фото для модерации: {3 - readyCount}.</>
+              )}
+              {processingCount > 0 && (
+                <> В очереди или обработке: {processingCount}.</>
+              )}
+              {failedCount > 0 && (
+                <>
+                  {' '}
+                  Не обработано фото: {failedCount}. Они не войдут в публикацию.
+                </>
+              )}
+            </p>
+          )}
           {planCount > 0 && <p>Планировок: {planCount}.</p>}
           {analysing && <p role="status">Подбираем ракурсы…</p>}
         </div>
@@ -531,11 +551,13 @@ export default function ListingMediaGallery({
               localFile?.name ??
               (plan ? 'Планировка ' : 'Фотография ') + number;
             const status = ready
-              ? 'Готово'
+              ? plan
+                ? 'Готово'
+                : 'Прошло'
               : failed
                 ? plan
                   ? 'Ошибка обработки планировки'
-                  : 'Ошибка обработки фотографии'
+                  : 'Отклонено: не удалось обработать изображение.'
                 : item.state === 'processing'
                   ? plan
                     ? 'Планировка обрабатывается'
@@ -791,10 +813,18 @@ export default function ListingMediaGallery({
                     </button>
                   </div>
                 )}
+                {failed && !plan && editable && onReplaceFailed && (
+                  <ReplacePhoto
+                    disabled={photoActionsDisabled}
+                    onSelect={(file) => onReplaceFailed(item, file)}
+                  />
+                )}
                 {localFile && (!ready || !preview) && <small>{name}</small>}
                 <span
                   className={
-                    ready && preview ? styles.quietStatus : styles.photoStatus
+                    plan && ready && preview
+                      ? styles.quietStatus
+                      : styles.photoStatus
                   }
                 >
                   {ready && !preview ? 'Изображение недоступно' : status}

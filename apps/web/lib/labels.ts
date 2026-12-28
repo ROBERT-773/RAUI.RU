@@ -110,6 +110,8 @@ export const attributeLabels: Record<string, string> = {
   gas_supply: 'Газ',
   country_gas_source: 'Газоснабжение',
   water_supply: 'Водоснабжение',
+  water_source: 'Источник воды',
+  sewerage_type: 'Тип канализации',
   sewerage: 'Канализация',
   heating: 'Отопление',
   garage_on_site: 'Гараж',
@@ -308,6 +310,14 @@ export function listingAttributeValue(code: string, value: unknown): string {
 
 export function localizedListingTitle(title: string) {
   return title.replace(/(\d)\.(\d+)(?=\s*м²)/gu, '$1,$2');
+}
+
+export function listingDisplayNumber(value: unknown): number | null {
+  const number =
+    typeof value === 'string' && /^-?\d+(?:[.,]\d+)?$/.test(value.trim())
+      ? Number(value.replace(',', '.'))
+      : value;
+  return typeof number === 'number' && Number.isFinite(number) ? number : null;
 }
 
 export const pricePeriod = (dealType: string) => {

@@ -275,7 +275,7 @@ export function EditorBar({
     {
       key: 'photos',
       label: 'Фото ' + photos + '/21',
-      done: photosReady ?? (photos >= 5 && photos <= 21),
+      done: photosReady ?? (photos >= 3 && photos <= 21),
     },
     {
       key: 'description',

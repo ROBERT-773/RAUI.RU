@@ -86,6 +86,41 @@ export const listingUploadSchema = uploadSchema.extend({
 export const activeEditUploadSchema = listingUploadSchema.omit({
   listingId: true,
 });
+// One UTF-8 metadata line followed by the unmodified file. Normalize before
+// validation so legacy JSON retries retain the exact same idempotency input.
+export function decodeDraftPhoto(body: unknown): unknown {
+  if (!Buffer.isBuffer(body)) return body;
+  const split = body.subarray(0, 4096).indexOf(10);
+  if (
+    split < 1 ||
+    split === body.length - 1 ||
+    body.length - split - 1 > 10 * 1024 * 1024
+  )
+    throw new BadRequestException('Invalid photo frame');
+  try {
+    const meta = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(body.subarray(0, split)),
+    );
+    if (
+      !meta ||
+      typeof meta !== 'object' ||
+      Array.isArray(meta) ||
+      'base64' in meta
+    )
+      throw new Error();
+    return { ...meta, base64: body.toString('base64', split + 1) };
+  } catch {
+    throw new BadRequestException('Invalid photo metadata');
+  }
+}
+export const draftUploadSchema = listingUploadSchema
+  .extend({
+    uploadBatch: z
+      .object({ id: uuid, position: z.number().int().min(0).max(20) })
+      .strict()
+      .optional(),
+  })
+  .refine((value) => !value.uploadBatch || value.kind === 'photo');
 export const photoRotationInput = z
   .object({
     version: z.number().int().positive(),
@@ -220,7 +255,7 @@ export class Media {
   ) {}
   async upload(actor: Actor, body: unknown, key: unknown, ip?: string) {
     listingSeller(actor);
-    const input = parse(listingUploadSchema, body);
+    const input = parse(draftUploadSchema, decodeDraftPhoto(body));
     await this.access.get(actor, input.listingId);
     const {
       bytes,
@@ -276,6 +311,15 @@ export class Media {
             sql,
           );
           if (existing) return existing;
+          if (input.uploadBatch) {
+            const [occupied] = await this.db.rows<{ id: string }>(
+              'SELECT id FROM media WHERE listing_id=$1 AND upload_batch_id=$2 AND upload_batch_position=$3',
+              [listing.id, input.uploadBatch.id, input.uploadBatch.position],
+              sql,
+            );
+            if (occupied)
+              throw new ConflictException('Эта позиция в пакете уже занята.');
+          }
           if (input.kind === 'photo') {
             const [photos] = await this.db.rows<{ count: string }>(
               "SELECT count(*) AS count FROM media WHERE listing_id=$1 AND kind='photo'",
@@ -293,7 +337,19 @@ export class Media {
               : { bytes, mime };
           const objectKey = await original.write(sql, this.storage, source);
           const [row] = await this.db.rows<MediaRow>(
-            'INSERT INTO media(id,listing_id,uploaded_by,kind,original_key,mime,content_sha256) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+            `INSERT INTO media(
+               id,listing_id,uploaded_by,kind,original_key,mime,content_sha256,
+               upload_batch_id,upload_batch_position,upload_batch_at
+             )
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,
+               CASE WHEN $8::uuid IS NOT NULL THEN (
+                 SELECT COALESCE(
+                   max(upload_batch_at) FILTER (WHERE upload_batch_id=$8),
+                   GREATEST(clock_timestamp(),
+                     max(COALESCE(upload_batch_at,created_at)) + interval '1 microsecond')
+                 ) FROM media WHERE listing_id=$2
+               ) END
+             ) RETURNING *`,
             [
               id,
               listing.id,
@@ -302,6 +358,8 @@ export class Media {
               objectKey,
               source.mime,
               fingerprint,
+              input.uploadBatch?.id ?? null,
+              input.uploadBatch?.position ?? null,
             ],
             sql,
           );
@@ -327,6 +385,69 @@ export class Media {
     } finally {
       await original.releaseUnused();
     }
+  }
+
+  // Only transient author-facing metadata. No file names, bytes or client text.
+  async refusals(
+    actor: Actor,
+    listingId: string,
+    change?: { remove: string } | { add: unknown },
+  ) {
+    listingSeller(actor);
+    return this.db.transaction(async (sql) => {
+      const listing = await this.access.get(actor, listingId, sql, !!change);
+      if (!['draft', 'paused', 'rejected'].includes(listing.status)) {
+        if (!change) return [];
+        throw new ConflictException('Listing must be editable');
+      }
+      if (change && 'add' in change) {
+        const items = parse(
+          z
+            .array(
+              z
+                .object({
+                  id: uuid,
+                  position: z.number().int().min(1).max(21),
+                  reason: z.enum([
+                    'size',
+                    'name',
+                    'format',
+                    'person',
+                    'unrelated',
+                    'policy',
+                    'invalid',
+                  ]),
+                })
+                .strict(),
+            )
+            .min(1)
+            .max(21),
+          change.add,
+        );
+        await sql.query(
+          `INSERT INTO draft_photo_refusals(listing_id,id,position,reason)
+          SELECT $1,id,position,reason FROM jsonb_to_recordset($2::jsonb) AS x(id uuid,position smallint,reason text)
+          ON CONFLICT DO NOTHING`,
+          [listingId, JSON.stringify(items)],
+        );
+        await sql.query(
+          `DELETE FROM draft_photo_refusals WHERE listing_id=$1 AND id IN (
+          SELECT id FROM draft_photo_refusals WHERE listing_id=$1 ORDER BY created_at DESC,id OFFSET 21)`,
+          [listingId],
+        );
+      } else if (change) {
+        await sql.query(
+          'DELETE FROM draft_photo_refusals WHERE listing_id=$1 AND id=$2',
+          [listingId, change.remove],
+        );
+      }
+      return (
+        await sql.query<{ id: string; position: number; reason: string }>(
+          'SELECT id,position,reason FROM draft_photo_refusals WHERE listing_id=$1 ORDER BY created_at,id',
+          [listingId],
+        )
+      ).rows;
+    });
   }
   async list(actor: Actor, listingId: string) {
     await this.access.get(actor, listingId);
@@ -844,9 +965,9 @@ export class Media {
       ),
     }));
   }
-  async ready(sql: Sql, listingId: string, minimumPhotos: 1 | 5 = 5) {
+  async ready(sql: Sql, listingId: string, minimumPhotos: 1 | 3 = 3) {
     const [row] = await this.db.rows<{ ready: string; pending: string }>(
-      "SELECT count(*) FILTER(WHERE state='ready' AND kind='photo') AS ready,count(*) FILTER(WHERE state<>'ready') AS pending FROM media WHERE listing_id=$1",
+      "SELECT count(*) FILTER(WHERE state='ready' AND kind='photo' AND variants ? 'small') AS ready,count(*) FILTER(WHERE (state<>'ready' AND NOT (state='failed' AND kind='photo')) OR (state='ready' AND NOT (variants ? 'small'))) AS pending FROM media WHERE listing_id=$1",
       [listingId],
       sql,
     );
@@ -856,7 +977,7 @@ export class Media {
       Number(row!.pending) > 0
     )
       throw new ConflictException(
-        `${minimumPhotos} to 21 ready photos and no pending/failed media required`,
+        `${minimumPhotos} to 21 ready photos and completed checks required`,
       );
   }
   async content(
@@ -912,6 +1033,29 @@ export class MediaController {
     @Headers('idempotency-key') key: unknown,
   ) {
     return this.media.upload(actor, body, key, trustedRequestIp(req));
+  }
+  @Get('refusals/:id')
+  @Header('Cache-Control', 'private, no-store')
+  readRefusals(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    return this.media.refusals(actor, parse(uuid, id));
+  }
+  @Post('refusals/:id')
+  noteRefusals(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.media.refusals(actor, parse(uuid, id), { add: body });
+  }
+  @Delete('refusals/:id/:file')
+  removeRefusal(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Param('file') file: string,
+  ) {
+    return this.media.refusals(actor, parse(uuid, id), {
+      remove: parse(uuid, file),
+    });
   }
   @Get('listing/:id') list(
     @CurrentActor() actor: Actor,

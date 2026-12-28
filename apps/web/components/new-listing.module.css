@@ -714,15 +714,11 @@ div.creationFields > fieldset:not([hidden]) {
   align-items: center;
   column-gap: 1rem;
 }
-.creationFields .currentLocation a {
-  font-weight: 600;
-  text-underline-offset: 0.2em;
-}
 @media (min-width: 62rem) {
   .creationFields .currentLocation {
     grid-template-columns: max-content minmax(0, 1fr);
   }
-  .creationFields .currentLocation > :is(a, div, p[role], button:not(.locate)) {
+  .creationFields .currentLocation > :is(div, p[role], button:not(.locate)) {
     grid-column: 1/-1;
   }
 }

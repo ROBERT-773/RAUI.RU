@@ -3,7 +3,7 @@ export const listingStates: Record<string, string> = {
   processing: 'Подготовка к проверке',
   moderation: 'На модерации',
   published: 'Опубликовано',
-  expired: 'Срок публикации истёк',
+  expired: 'Ждёт действия',
   paused: 'Приостановлено',
   rejected: 'Отклонено',
   archived: 'В архиве',

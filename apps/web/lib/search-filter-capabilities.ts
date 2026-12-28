@@ -174,6 +174,7 @@ const searchAttributes = new Set([
   'commercial_finish',
   'window_view',
   'land_status',
+  'automatic_gates',
   'electricity',
   'gas_supply',
   'country_gas_source',

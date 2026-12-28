@@ -94,26 +94,53 @@ export function readListingFile(file: File) {
   });
 }
 
-// Overlap a single read with the preceding request. Keep the network writes
-// serial so that retries, moderation decisions and gallery order stay intact.
-export function prepareNextPhoto(
-  current: File,
-  next: File | undefined,
-  active: () => boolean,
-) {
-  if (
-    !next ||
-    next.size > 4 * 1024 * 1024 ||
-    current.size + next.size > 8 * 1024 * 1024
-  )
-    return;
-  const result = prepareListingFile(next)
-    .then(async (file) => {
-      if (!active()) return;
-      const base64 = await readListingFile(file);
-      return active() ? { file, base64 } : undefined;
-    })
-    // Let the regular read surface a persistent failure in its own queue slot.
-    .catch(() => undefined);
-  return { source: next, result };
+function smallPhoto({ kind, file }: { kind: string; file: File }) {
+  return (
+    kind === 'photo' && file.type === 'image/jpeg' && file.size <= 512 * 1024
+  );
+}
+
+export async function runListingUploads<
+  T extends { kind: 'photo' | 'floor_plan'; file: File },
+  R extends { outcome: string } | undefined,
+>(pending: readonly T[], send: (item: T) => Promise<R>) {
+  const first = listingUploadWave(pending);
+  if (first.length !== 4) return Promise.all(first.map(send));
+  // Only extend the contiguous small-photo prefix. Drain outstanding
+  // requests after a failure, preserving each receipt in selection order.
+  const boundary = pending.findIndex((item) => !smallPhoto(item));
+  const items = pending.slice(0, boundary === -1 ? pending.length : boundary);
+  const results: R[] = [];
+  let next = 0;
+  let stopped = false;
+  await Promise.all(
+    first.map(async () => {
+      while (!stopped && next < items.length) {
+        const index = next++;
+        const result = await send(items[index]!);
+        results[index] = result;
+        if (result?.outcome !== 'accepted') stopped = true;
+      }
+    }),
+  );
+  return results;
+}
+
+export function listingUploadWave<
+  T extends { kind: 'photo' | 'floor_plan'; file: File },
+>(pending: readonly T[]) {
+  const [first, next] = pending;
+  if (!first) return [];
+  // Keep short queues conservative. Widen only for small JPEGs
+  // in long batches, with a tighter byte budget than the regular pair.
+  if (pending.length >= 6) {
+    const group = pending.slice(0, 4);
+    if (group.every(smallPhoto)) return group;
+  }
+  // Limit simultaneous encoding and transmission on memory-constrained phones.
+  return first.kind === 'photo' &&
+    next?.kind === 'photo' &&
+    first.file.size + next.file.size <= 8 * 1024 * 1024
+    ? [first, next]
+    : [first];
 }

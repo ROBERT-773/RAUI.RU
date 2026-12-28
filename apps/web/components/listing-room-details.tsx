@@ -6,14 +6,14 @@ import {
   roomLayoutLabels,
   type RoomDetail,
 } from '../lib/listing-room-details';
-import ListingMeasureInput from './listing-measure-input';
+
 import styles from './listing-checklist.module.css';
 import roomStyles from './listing-room-details.module.css';
 
 type Areas = {
   total: string;
   kitchen: string | undefined;
-  onKitchenChange: (value: string) => void;
+
   bathroom: string | undefined;
   bathroomHelp: string | undefined;
   multipleBathrooms: boolean;
@@ -47,14 +47,13 @@ function AreaBreakdown({
       {(areas.kitchen !== undefined || areas.bathroom !== undefined) && (
         <div className={roomStyles.row}>
           {areas.kitchen !== undefined && (
-            <label>
-              Кухня, м²
-              <ListingMeasureInput
-                kind="kitchen"
-                value={areas.kitchen}
-                onValueChange={areas.onKitchenChange}
-              />
-            </label>
+            <p>
+              Кухня —{' '}
+              {areas.kitchen
+                ? areas.kitchen.replace('.', ',') + ' м²'
+                : 'не указана'}
+              . Измените площадь в основном поле кухни.
+            </p>
           )}
           {areas.bathroom !== undefined && (
             <label>
@@ -88,6 +87,10 @@ function AreaBreakdown({
             {areas.bathroomHelp ?? 'Укажите суммарную площадь всех санузлов.'}
           </p>
         )}
+      <p>
+        Жилая площадь — сумма площадей комнат без кухни и санузлов. Сверьте её с
+        полем «Жилая площадь».
+      </p>
       <output
         className={roomStyles.total}
         aria-label="Сумма площадей"

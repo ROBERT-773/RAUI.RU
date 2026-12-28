@@ -132,7 +132,9 @@ export const listingFieldGroups = {
   utilities: [
     'electricity',
     'water_supply',
+    'water_source',
     'sewerage',
+    'sewerage_type',
     'country_gas_source',
     'gas_supply',
     'country_heating_type',
@@ -322,6 +324,13 @@ function allowed(
   a: Answers,
 ): boolean {
   if (deal && !listingDealFieldVisible(deal, code)) return false;
+  if (code === 'water_source' || code === 'sewerage_type') {
+    const parent = code === 'water_source' ? a.water_supply : a.sewerage;
+    return (
+      ['house', 'land', 'townhouse'].includes(category) &&
+      (parent === true || parent === 'true')
+    );
+  }
   // The property is validated again before it is linked to a deal.
   // The deal-specific check above already excludes sales and nightly rentals.
   if (Object.hasOwn(apartmentRentalAmenities, code))

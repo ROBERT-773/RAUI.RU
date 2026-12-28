@@ -425,6 +425,7 @@ function suggestedValues(category: string, code: string): string[] {
     return house
       ? [
           'Кирпичный',
+          'Монолитно-кирпичный',
           'Деревянный',
           'Монолитный',
           'Пеноблоки',
@@ -434,6 +435,8 @@ function suggestedValues(category: string, code: string): string[] {
         ]
       : [
           'Кирпичный',
+          'Сталинский',
+          'Монолитно-кирпичный',
           'Монолитный',
           'Панельный',
           'Блочный',
@@ -767,6 +770,7 @@ export default function ListingPropertyFields({
           grouped={grouped}
           category={category}
           rentalApartment={rentalApartment}
+          collapseOptionalAreas={sapphire && !ownerEditor}
           bathroomInPlan={!!bathroomInPlan}
           answers={attributes}
           issues={issues}
@@ -1097,8 +1101,7 @@ export default function ListingPropertyFields({
                         )
                           ? String(attributes.kitchen_area ?? '')
                           : undefined,
-                        onKitchenChange: (value: string) =>
-                          onFieldChange('kitchen_area', value),
+
                         bathroom: bathroomInPlan
                           ? String(attributes.bathroom_area ?? '')
                           : undefined,
@@ -1119,6 +1122,12 @@ export default function ListingPropertyFields({
                 />
               );
             }
+            if (
+              (field.code === 'water_source' ||
+                field.code === 'sewerage_type') &&
+              !ruleFor(field).visible
+            )
+              return null;
             const landArea =
               field.code === 'land_area' ||
               (field.code === 'area' &&
@@ -1349,8 +1358,11 @@ export default function ListingPropertyFields({
                           : options.map((option) => ({
                               value: option,
                               label:
-                                optionLabels?.[option] ??
-                                listingAttributeValue(field.code, option),
+                                field.code === 'apartment_layout' &&
+                                option === 'Свободная'
+                                  ? 'Свободная планировка'
+                                  : (optionLabels?.[option] ??
+                                    listingAttributeValue(field.code, option)),
                             }))),
                       ].map((option) => (
                         <label key={option.value} className={styles.choice}>
@@ -1520,7 +1532,7 @@ export default function ListingPropertyFields({
         </Sections>
       </div>
       {accessPanel &&
-        (rentalApartment && !accessible.some((field) => field.required) ? (
+        (!accessible.some((field) => field.required) ? (
           <CollapsedAccessibility
             fields={accessible}
             answers={attributes}

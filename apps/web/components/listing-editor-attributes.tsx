@@ -119,6 +119,7 @@ type AttributeProps = {
   issues: FieldIssues;
   answers: Record<string, unknown>;
   rentalApartment?: boolean;
+  collapseOptionalAreas?: boolean;
   bathroomInPlan?: boolean;
   children: (field: PropertyField) => ReactNode;
 };
@@ -204,9 +205,12 @@ export default function ListingEditorAttributes({
   children,
   answers,
   rentalApartment = false,
+  collapseOptionalAreas = false,
   bathroomInPlan = false,
 }: AttributeProps) {
-  const secondary = (rentalApartment ? [areas, ...groups] : groups)
+  const secondary = (
+    rentalApartment || collapseOptionalAreas ? [areas, ...groups] : groups
+  )
     .map((group) => ({
       group,
       fields: group.codes.flatMap((code) =>

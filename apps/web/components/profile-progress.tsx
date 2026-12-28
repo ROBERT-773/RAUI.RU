@@ -9,6 +9,7 @@ import styles from './agent-desk.module.css';
 type Profile = {
   id?: string;
   published?: boolean;
+  visible?: boolean;
   name?: string;
   imageId?: string | null;
   about?: string;
@@ -212,7 +213,9 @@ export default function ProfileProgress({
                 {profile.writtenReviewCount !== undefined && (
                   <>Оценки: {profile.reviewCount.toLocaleString('ru-RU')} · </>
                 )}
-                {profile.published && profile.id ? (
+                {profile.published &&
+                profile.visible !== false &&
+                profile.id ? (
                   <a
                     href={
                       '/professionals/' + profile.id + '#professional-reviews'

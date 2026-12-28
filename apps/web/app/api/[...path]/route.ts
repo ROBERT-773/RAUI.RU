@@ -27,26 +27,131 @@ const securityRoutes = new Map([
   ['v1/auth/verification/email/otp/confirm', 'POST'],
 ]);
 
+const isUuid = (value: string | undefined) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    value ?? '',
+  );
+
+function allowsAccount(path: string[], method: string) {
+  const [, , resource, value, action] = path;
+  const readOrCreate = method === 'GET' || method === 'POST';
+  switch (resource) {
+    case 'clients':
+      return (
+        (path.length === 3 && method === 'GET') ||
+        (path.length === 4 &&
+          ((value === 'listings' && method === 'GET') ||
+            (value === 'work' && readOrCreate))) ||
+        (path.length === 5 &&
+          value === 'work' &&
+          isUuid(action) &&
+          method === 'PATCH')
+      );
+    case 'early-participant':
+      return path.length === 3 && readOrCreate;
+    case 'inquiry-preferences':
+      return path.length === 3 && (method === 'GET' || method === 'PATCH');
+    case 'listing-notes':
+      return (
+        path.length === 4 &&
+        isUuid(value) &&
+        (method === 'GET' || method === 'PATCH')
+      );
+    case 'professional-reviews':
+      return (
+        isUuid(value) &&
+        ((path.length === 4 && method === 'GET') ||
+          (isUuid(action) &&
+            ((path.length === 5 && method === 'GET') ||
+              (path.length === 6 &&
+                ((path[5] === 'reply' && method === 'PATCH') ||
+                  (path[5] === 'appeal' && method === 'POST'))))))
+      );
+    case 'promotion-credits':
+      return (
+        (path.length === 3 && method === 'GET') ||
+        (path.length === 4 && value === 'activate' && method === 'POST')
+      );
+    case 'listing-marks':
+    case 'listing-quality':
+    case 'wallet':
+    case 'publication-quota':
+      return path.length === 3 && method === 'GET';
+    case 'preferences':
+      return path.length === 3 && (method === 'GET' || method === 'PATCH');
+    case 'collections':
+      return (
+        ['favorite', 'compare', 'recent'].includes(value ?? '') &&
+        ((path.length === 4 && readOrCreate) ||
+          (path.length === 5 && isUuid(action) && method === 'DELETE'))
+      );
+    case 'saved-searches':
+      return (
+        (path.length === 5 &&
+          isUuid(value) &&
+          action === 'subscription' &&
+          readOrCreate) ||
+        (path.length === 3 && readOrCreate) ||
+        (path.length === 4 &&
+          isUuid(value) &&
+          (method === 'PATCH' || method === 'DELETE'))
+      );
+    case 'inquiries':
+      return path.length === 4 && isUuid(value) && method === 'POST';
+    case 'threads':
+      return (
+        (path.length === 7 &&
+          isUuid(value) &&
+          action === 'messages' &&
+          /^[1-9][0-9]{0,18}$/.test(path[5] ?? '') &&
+          BigInt(path[5]!) <= 9223372036854775807n &&
+          path[6] === 'report' &&
+          method === 'POST') ||
+        (path.length === 3 && method === 'GET') ||
+        (path.length === 5 &&
+          isUuid(value) &&
+          action === 'messages' &&
+          readOrCreate)
+      );
+    case 'notifications':
+      return (
+        (path.length === 3 && method === 'GET') ||
+        (path.length === 5 &&
+          /^[1-9][0-9]{0,18}$/.test(value ?? '') &&
+          action === 'read' &&
+          method === 'POST')
+      );
+    case 'listing-subscriptions':
+      return (
+        (path.length === 4 && isUuid(value) && method === 'GET') ||
+        (path.length === 3 && method === 'GET') ||
+        (isUuid(value) &&
+          method === 'POST' &&
+          (path.length === 4 || (path.length === 5 && action === 'disable')))
+      );
+    default:
+      return false;
+  }
+}
+
 async function proxy(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ) {
   const { path } = await context.params;
+  // Route permissions match GET. The upstream request retains the original method.
+  const routeMethod = request.method === 'HEAD' ? 'GET' : request.method;
   const endpoint = path.join('/');
   if (
     (securityRoutes.has(path.slice(0, 3).join('/')) ||
       securityRoutes.has(path.slice(0, 5).join('/'))) &&
-    (request.nextUrl.search || securityRoutes.get(endpoint) !== request.method)
+    (request.nextUrl.search || securityRoutes.get(endpoint) !== routeMethod)
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
-  const isUuid = (value: string | undefined) =>
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      value ?? '',
-    );
   const publicListingEvent =
-    request.method === 'POST' && endpoint === 'v1/analytics/public-events';
+    routeMethod === 'POST' && endpoint === 'v1/analytics/public-events';
   const authenticatedListingEvent =
-    request.method === 'POST' &&
+    routeMethod === 'POST' &&
     endpoint === 'v1/analytics/events' &&
     !request.nextUrl.search;
   const listingAnalyticsRoute =
@@ -54,23 +159,23 @@ async function proxy(
     path[1] === 'analytics' &&
     path[2] === 'listings' &&
     isUuid(path[3]) &&
-    request.method === 'GET' &&
+    routeMethod === 'GET' &&
     !request.nextUrl.search;
   const publicApartmentPrices =
-    request.method === 'POST' &&
+    routeMethod === 'POST' &&
     path.join('/') === 'v1/analytics/apartment-prices';
   const firstVisit =
     path.join('/') === 'v1/analytics/first-visit' &&
-    request.method === 'POST' &&
+    routeMethod === 'POST' &&
     !request.nextUrl.search;
   const reviewQueue =
     path[1] === 'admin' &&
     path[2] === 'professional-reviews' &&
-    ((path.length === 3 && request.method === 'GET') ||
+    ((path.length === 3 && routeMethod === 'GET') ||
       (path.length === 5 &&
         isUuid(path[3]) &&
         path[4] === 'decision' &&
-        request.method === 'POST'));
+        routeMethod === 'POST'));
   const reviewAppeals =
     path[1] === 'admin' && path[2] === 'professional-review-appeals';
   const validAppealPage =
@@ -79,11 +184,11 @@ async function proxy(
       /^[1-9][0-9]{0,8}$/.test(request.nextUrl.searchParams.get('page') ?? ''));
   const reviewAppealRoute =
     reviewAppeals &&
-    ((path.length === 3 && request.method === 'GET' && validAppealPage) ||
+    ((path.length === 3 && routeMethod === 'GET' && validAppealPage) ||
       (path.length === 5 &&
         isUuid(path[3]) &&
         path[4] === 'decision' &&
-        request.method === 'POST' &&
+        routeMethod === 'POST' &&
         !request.nextUrl.search));
   const phoneOtpPrefix =
     path.slice(0, 4).join('/') === 'v1/auth/verification/phone';
@@ -93,9 +198,9 @@ async function proxy(
     path.slice(0, 3).join('/') === 'v1/auth/staff-totp' &&
     !(
       path.length === 4 &&
-      ((path[3] === 'status' && request.method === 'GET') ||
+      ((path[3] === 'status' && routeMethod === 'GET') ||
         (['enroll', 'activate', 'confirm'].includes(path[3] ?? '') &&
-          request.method === 'POST'))
+          routeMethod === 'POST'))
     )
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
@@ -104,17 +209,17 @@ async function proxy(
     !(
       (path.length === 5 &&
         path[4] === 'capabilities' &&
-        request.method === 'GET') ||
-      (path.length === 5 && path[4] === 'otp' && request.method === 'POST') ||
+        routeMethod === 'GET') ||
+      (path.length === 5 && path[4] === 'otp' && routeMethod === 'POST') ||
       (path.length === 6 &&
         path[4] === 'otp' &&
         path[5] === 'confirm' &&
-        request.method === 'POST') ||
+        routeMethod === 'POST') ||
       (path.length === 7 &&
         path[4] === 'otp' &&
         isUuid(path[5]) &&
         path[6] === 'delivery' &&
-        request.method === 'GET' &&
+        routeMethod === 'GET' &&
         !request.nextUrl.search)
     )
   )
@@ -129,10 +234,10 @@ async function proxy(
       isUuid(request.nextUrl.searchParams.get('before') ?? undefined));
   const invitationRoute =
     (organizationInvitations || myInvitations) &&
-    ((request.method === 'GET' &&
+    ((routeMethod === 'GET' &&
       path.length === (myInvitations ? 3 : 4) &&
       validInvitationCursor) ||
-      (request.method === 'POST' &&
+      (routeMethod === 'POST' &&
         !request.nextUrl.search &&
         ((organizationInvitations &&
           (path.length === 4 ||
@@ -146,34 +251,34 @@ async function proxy(
     ((path[1] === 'organizations' &&
       isUuid(path[2]) &&
       path[3] === 'email-invitations' &&
-      ((path.length === 4 && ['GET', 'POST'].includes(request.method)) ||
+      ((path.length === 4 && ['GET', 'POST'].includes(routeMethod)) ||
         (path.length === 6 &&
           isUuid(path[4]) &&
           path[5] === 'revoke' &&
-          request.method === 'POST'))) ||
+          routeMethod === 'POST'))) ||
       (path[1] === 'me' &&
         path[2] === 'organization-email-invitations' &&
         path.length === 4 &&
         ['preview', 'accept'].includes(path[3] ?? '') &&
-        request.method === 'POST'));
+        routeMethod === 'POST'));
   const emailInvitationAuth =
     path[1] === 'auth' && path[2] === 'organization-email-invitations';
   const publicEmailInvitationRoute =
     emailInvitationAuth &&
     path.length === 4 &&
     ['validate', 'register'].includes(path[3] ?? '') &&
-    request.method === 'POST' &&
+    routeMethod === 'POST' &&
     !request.nextUrl.search;
   const ownOrganizationsRoute =
     path[1] === 'organizations' &&
-    ((path.length === 2 && ['GET', 'POST'].includes(request.method)) ||
+    ((path.length === 2 && ['GET', 'POST'].includes(routeMethod)) ||
       (path.length === 4 &&
         isUuid(path[2]) &&
-        ((path[3] === 'members' && ['GET', 'PATCH'].includes(request.method)) ||
+        ((path[3] === 'members' && ['GET', 'PATCH'].includes(routeMethod)) ||
           (path[3] === 'workspace' &&
-            request.method === 'GET' &&
+            routeMethod === 'GET' &&
             !request.nextUrl.search) ||
-          (path[3] === 'activity' && request.method === 'GET'))));
+          (path[3] === 'activity' && routeMethod === 'GET'))));
   const personalFeeds = path[1] === 'account' && path[2] === 'feeds';
   const formDrafts = path[1] === 'account' && path[2] === 'listing-drafts';
   const formDraftItem = formDrafts && path.length === 4 && isUuid(path[3]);
@@ -183,18 +288,18 @@ async function proxy(
     listingContacts &&
     path.length === 4 &&
     isUuid(path[2]) &&
-    ['GET', 'PUT'].includes(request.method);
+    ['GET', 'PUT'].includes(routeMethod);
   const accountContacts =
     path[1] === 'account' &&
     ['contact-settings', 'contact-phones'].includes(path[2] ?? '');
   const accountContactsRoute =
     path[2] === 'contact-settings'
-      ? path.length === 3 && ['GET', 'PATCH'].includes(request.method)
-      : (path.length === 3 && request.method === 'POST') ||
+      ? path.length === 3 && ['GET', 'PATCH'].includes(routeMethod)
+      : (path.length === 3 && routeMethod === 'POST') ||
         (path.length === 4 &&
-          ((request.method === 'POST' &&
+          ((routeMethod === 'POST' &&
             ['request', 'verify'].includes(path[3] ?? '')) ||
-            (request.method === 'DELETE' && isUuid(path[3]))));
+            (routeMethod === 'DELETE' && isUuid(path[3]))));
   const organizationFeeds =
     path[1] === 'organizations' && isUuid(path[2]) && path[3] === 'feeds';
   const tail = path.slice(personalFeeds ? 3 : 4);
@@ -203,15 +308,15 @@ async function proxy(
     personalFeeds &&
     !request.nextUrl.search &&
     tail[0] === 'drafts' &&
-    ((tail.length === 1 && ['GET', 'PUT'].includes(request.method)) ||
+    ((tail.length === 1 && ['GET', 'PUT'].includes(routeMethod)) ||
       (tail.length === 3 &&
-        request.method === 'DELETE' &&
+        routeMethod === 'DELETE' &&
         ['cian', 'avito', 'yandex', 'domclick'].includes(tail[1] ?? '') &&
         isUuid(tail[2])));
   const ownFeedsRoute =
     (personalFeeds || organizationFeeds) &&
-    ((tail.length === 1 && tail[0] === 'link' && request.method === 'POST') ||
-      (request.method === 'GET' &&
+    ((tail.length === 1 && tail[0] === 'link' && routeMethod === 'POST') ||
+      (routeMethod === 'GET' &&
         ((tail.length === 1 && tail[0] === 'links') ||
           (feedRun &&
             (tail.length === 3 ||
@@ -221,35 +326,35 @@ async function proxy(
     path[1] === 'structures' &&
     !request.nextUrl.search &&
     ((path.length === 3 &&
-      ((request.method === 'GET' && isUuid(path[2])) ||
-        (request.method === 'POST' &&
+      ((routeMethod === 'GET' && isUuid(path[2])) ||
+        (routeMethod === 'POST' &&
           ['complexes', 'buildings', 'sections', 'floors'].includes(
             path[2] ?? '',
           )))) ||
-      (request.method === 'PATCH' &&
+      (routeMethod === 'PATCH' &&
         path.length === 4 &&
         path[2] === 'buildings' &&
         isUuid(path[3])));
   const propertyRoute =
     path[1] === 'properties' &&
-    ((path.length === 2 && request.method === 'POST') ||
+    ((path.length === 2 && routeMethod === 'POST') ||
       (path.length === 3 &&
         isUuid(path[2]) &&
-        ['GET', 'PATCH'].includes(request.method)));
+        ['GET', 'PATCH'].includes(routeMethod)));
   const moderationRoute =
     path[1] === 'admin' &&
     path[2] === 'moderation' &&
-    ((path.length === 3 && request.method === 'GET') ||
+    ((path.length === 3 && routeMethod === 'GET') ||
       (path.length === 5 &&
         isUuid(path[3]) &&
-        ((path[4] === 'materials' && request.method === 'GET') ||
-          (path[4] === 'decision' && request.method === 'POST'))) ||
+        ((path[4] === 'materials' && routeMethod === 'GET') ||
+          (path[4] === 'decision' && routeMethod === 'POST'))) ||
       (path.length === 7 &&
         isUuid(path[3]) &&
         path[4] === 'media' &&
         isUuid(path[5]) &&
         ['thumb', 'small', 'large', 'avif'].includes(path[6] ?? '') &&
-        request.method === 'GET'));
+        routeMethod === 'GET'));
   const adminPasswordResetRoute =
     path[0] === 'v1' &&
     path[1] === 'admin' &&
@@ -257,93 +362,93 @@ async function proxy(
     path.length === 5 &&
     isUuid(path[3]) &&
     path[4] === 'password-reset' &&
-    request.method === 'POST' &&
+    routeMethod === 'POST' &&
     !request.nextUrl.search;
   const staffPermissionsRoute =
     path[1] === 'admin' &&
     path[2] === 'users' &&
-    ((path.length === 3 && request.method === 'GET') ||
+    ((path.length === 3 && routeMethod === 'GET') ||
       (path.length === 5 &&
         path[4] === 'permissions' &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
           path[3] ?? '',
         ) &&
-        ['GET', 'PATCH'].includes(request.method)));
+        ['GET', 'PATCH'].includes(routeMethod)));
   const staffSnapshot =
     path[1] === 'admin' &&
     ['operations', 'overview'].includes(path[2] ?? '') &&
     path.length === 3 &&
-    request.method === 'GET' &&
+    routeMethod === 'GET' &&
     !request.nextUrl.search;
   const registrationRoute =
     path[1] === 'admin' &&
     path[2] === 'registration-approvals' &&
-    ((path.length === 3 && request.method === 'GET') ||
-      (path.length === 4 && isUuid(path[3]) && request.method === 'GET') ||
+    ((path.length === 3 && routeMethod === 'GET') ||
+      (path.length === 4 && isUuid(path[3]) && routeMethod === 'GET') ||
       (path.length === 5 &&
         isUuid(path[3]) &&
         path[4] === 'decision' &&
-        request.method === 'POST'));
+        routeMethod === 'POST'));
   const feedTrustRoute =
     path[1] === 'admin' &&
     path[2] === 'integrations' &&
     path[3] === 'feeds' &&
-    ((path.length === 4 && request.method === 'GET') ||
+    ((path.length === 4 && routeMethod === 'GET') ||
       (path.length === 6 &&
         isUuid(path[4]) &&
         path[5] === 'trust' &&
-        request.method === 'PATCH'));
+        routeMethod === 'PATCH'));
   const launchInterest =
     path[1] === 'launch-interest' &&
     path.length === 2 &&
-    request.method === 'POST' &&
+    routeMethod === 'POST' &&
     !request.nextUrl.search;
   const publicSupport =
     path[1] === 'support' &&
     path[2] === 'tickets' &&
     (path.length === 3 || (path.length === 4 && path[3] === 'status')) &&
-    request.method === 'POST' &&
+    routeMethod === 'POST' &&
     !request.nextUrl.search;
   const supportQueue =
     path[1] === 'admin' &&
     path[2] === 'support' &&
-    ((path.length === 3 && request.method === 'GET') ||
+    ((path.length === 3 && routeMethod === 'GET') ||
       (path.length === 4 &&
         isUuid(path[3]) &&
-        request.method === 'GET' &&
+        routeMethod === 'GET' &&
         !request.nextUrl.search) ||
       (path.length === 5 &&
         isUuid(path[3]) &&
         path[4] === 'reply' &&
-        request.method === 'POST' &&
+        routeMethod === 'POST' &&
         !request.nextUrl.search));
   const messageReportsRoute =
     path[1] === 'admin' &&
     path[2] === 'message-reports' &&
-    ((path.length === 3 && request.method === 'GET') ||
+    ((path.length === 3 && routeMethod === 'GET') ||
       (path.length === 5 &&
         isUuid(path[3]) &&
         path[4] === 'decision' &&
-        request.method === 'POST' &&
+        routeMethod === 'POST' &&
         !request.nextUrl.search));
   const feedback =
     ['account', 'admin'].includes(path[1] ?? '') && path[2] === 'feedback';
   const feedbackRoute =
     feedback &&
     path.length === 3 &&
-    request.method === (path[1] === 'admin' ? 'GET' : 'POST');
+    routeMethod === (path[1] === 'admin' ? 'GET' : 'POST');
   const adminDirectoryRoute =
     path[1] === 'admin' &&
     path[2] === 'search' &&
     path.length === 4 &&
     ['users', 'listings'].includes(path[3] ?? '') &&
-    request.method === 'POST' &&
+    routeMethod === 'POST' &&
     !request.nextUrl.search;
   const adminAuditRoute =
     path.length === 3 &&
     path[1] === 'admin' &&
     path[2] === 'audit' &&
-    request.method === 'GET' &&
+    routeMethod === 'GET' &&
     validAuditQuery(request.nextUrl.searchParams);
   const profilePictures =
     path[1] === 'search' &&
@@ -355,7 +460,7 @@ async function proxy(
   const photoMutationRoute =
     photoMutation &&
     isUuid(path[3]) &&
-    request.method === 'PUT' &&
+    routeMethod === 'PUT' &&
     !request.nextUrl.search &&
     ((path[4] === 'photo-order' && path.length === 5) ||
       (path.length === 7 &&
@@ -373,13 +478,13 @@ async function proxy(
     myProfile &&
     path[assetIndex] === 'image' &&
     path.length === assetIndex + 1 &&
-    request.method === 'PUT';
+    routeMethod === 'PUT';
   const versionedPicture =
     validProfile &&
     path[assetIndex] === 'image' &&
     path.length === assetIndex + 2 &&
     isUuid(path[assetIndex + 1]) &&
-    (request.method === 'GET' || (myProfile && request.method === 'DELETE'));
+    (routeMethod === 'GET' || (myProfile && routeMethod === 'DELETE'));
   const profileCertificates =
     path[1] === 'search' &&
     (myProfile || path[2] === 'professionals') &&
@@ -393,31 +498,80 @@ async function proxy(
     certificatePath &&
     myProfile &&
     path.length === assetIndex + 1 &&
-    request.method === 'POST';
+    routeMethod === 'POST';
   const certificateFile =
     certificatePath &&
     path.length === assetIndex + 2 &&
     isUuid(path[assetIndex + 1]);
-  const readCertificate = certificateFile && request.method === 'GET';
+  const readCertificate = certificateFile && routeMethod === 'GET';
   const editCertificate =
-    certificateFile &&
-    myProfile &&
-    ['PATCH', 'DELETE'].includes(request.method);
+    certificateFile && myProfile && ['PATCH', 'DELETE'].includes(routeMethod);
+  const regionsRoute =
+    path[1] === 'regions' &&
+    routeMethod === 'GET' &&
+    (path.length === 2 ||
+      (path.length === 4 &&
+        /^[a-z][a-z0-9_]{0,49}$/.test(path[2] ?? '') &&
+        path[3] === 'filters'));
+  const accountRoute =
+    path[1] === 'account' &&
+    (formDrafts ||
+      accountContacts ||
+      personalFeeds ||
+      feedback ||
+      allowsAccount(path, routeMethod));
+  const searchRoute =
+    path[1] === 'search' &&
+    (profilePictures ||
+      profileCertificates ||
+      (routeMethod === 'POST' &&
+        (path.length === 2 ||
+          (path.length === 3 &&
+            ['selection', 'map'].includes(path[2] ?? '')))) ||
+      (routeMethod === 'GET' &&
+        ((path.length === 3 &&
+          [
+            'sitemap',
+            'region-counts',
+            'recent',
+            'locations',
+            'projects',
+            'countryside',
+            'professional-agency-options',
+            'professionals',
+          ].includes(path[2] ?? '')) ||
+          (path.length === 4 &&
+            ((path[2] === 'sitemap' && path[3] === 'partitions') ||
+              (path[2] === 'countryside' && path[3] === 'inventory'))))) ||
+      (path[2] === 'professionals' &&
+        isUuid(path[3]) &&
+        ((routeMethod === 'GET' &&
+          (path.length === 4 || (path.length === 5 && path[4] === 'team'))) ||
+          (path.length === 5 &&
+            path[4] === 'reviews' &&
+            ['GET', 'POST'].includes(routeMethod)))) ||
+      (myProfile &&
+        validProfile &&
+        ((path.length === assetIndex &&
+          ['GET', 'PATCH'].includes(routeMethod)) ||
+          (path.length === assetIndex + 1 &&
+            path[assetIndex] === 'publication' &&
+            routeMethod === 'PATCH'))));
   const socialAuth = path[1] === 'auth' && path[2] === 'social';
   const socialRoute =
     socialAuth &&
     !request.nextUrl.search &&
-    ((request.method === 'GET' &&
+    ((routeMethod === 'GET' &&
       path.length === 4 &&
       ['capabilities', 'profile', 'profile-avatar'].includes(path[3] ?? '')) ||
-      (request.method === 'POST' &&
+      (routeMethod === 'POST' &&
         ((path.length === 4 && path[3] === 'register') ||
           (path.length === 5 && path[3] === 'profile' && path[4] === 'link'))));
   if (
     path[0] !== 'v1' ||
     (emailInvitationAuth && !publicEmailInvitationRoute) ||
     (socialAuth && !socialRoute) ||
-    (request.method === 'PUT' &&
+    (routeMethod === 'PUT' &&
       !formDraftItem &&
       !personalDraftRoute &&
       !listingContactsRoute &&
@@ -433,9 +587,9 @@ async function proxy(
     (accountContacts && !accountContactsRoute) ||
     (formDrafts &&
       !(
-        (request.method === 'GET' &&
+        (routeMethod === 'GET' &&
           (path.length === 3 || (path.length === 4 && path[3] === 'page'))) ||
-        (formDraftItem && ['GET', 'PUT', 'DELETE'].includes(request.method))
+        (formDraftItem && ['GET', 'PUT', 'DELETE'].includes(routeMethod))
       )) ||
     (personalFeeds && !ownFeedsRoute && !personalDraftRoute) ||
     (feedback && !feedbackRoute) ||
@@ -460,22 +614,17 @@ async function proxy(
       !registrationRoute &&
       !developerProjectsRoute &&
       !propertyRoute &&
+      !accountRoute &&
+      !regionsRoute &&
+      !searchRoute &&
       !invitationRoute &&
       !emailInvitationRoute &&
       !ownOrganizationsRoute &&
       !ownFeedsRoute &&
       !moderationRoute &&
-      ![
-        'auth',
-        'search',
-        'listings',
-        'account',
-        'media',
-        'geo',
-        'regions',
-        'catalog',
-        'categories',
-      ].includes(path[1] ?? '')) ||
+      !['auth', 'listings', 'media', 'geo', 'catalog', 'categories'].includes(
+        path[1] ?? '',
+      )) ||
     path.some((s) => !/^[a-zA-Z0-9_-]+$/.test(s))
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });
@@ -497,7 +646,7 @@ async function proxy(
   )
     return NextResponse.json({ message: 'Invalid origin' }, { status: 403 });
   if (
-    isBrowserSessionProbe(endpoint, request.method) &&
+    isBrowserSessionProbe(endpoint, routeMethod) &&
     request.headers.get(guestSessionProbeHeader) === '1' &&
     !request.cookies.has('raui_session')
   )
@@ -537,7 +686,10 @@ async function proxy(
     const target = '/' + path.join('/') + request.nextUrl.search;
     // The API bounds streamed bodies before decoding them.
     const body =
-      (uploadPicture ||
+      ((request.method === 'POST' &&
+        endpoint === 'v1/media' &&
+        headers.get('content-type') === 'application/octet-stream') ||
+        uploadPicture ||
         uploadCertificate ||
         launchInterest ||
         publicSupport ||
@@ -561,7 +713,7 @@ async function proxy(
     });
     const retryAfter =
       response.status === 429 ? response.headers.get('Retry-After') : null;
-    if (adminAuditRoute) {
+    if (adminAuditRoute && request.method !== 'HEAD') {
       return NextResponse.json(
         response.ok
           ? browserAuditEvents(await response.json())
@@ -627,6 +779,17 @@ async function proxy(
       { status: 503 },
     );
   }
+}
+export async function HEAD(
+  request: NextRequest,
+  context: { params: Promise<{ path: string[] }> },
+) {
+  const response = await proxy(request, context);
+  await response.body?.cancel();
+  return new NextResponse(null, {
+    status: response.status,
+    headers: response.headers,
+  });
 }
 export const GET = proxy,
   POST = proxy,

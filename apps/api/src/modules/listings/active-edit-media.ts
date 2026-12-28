@@ -46,7 +46,7 @@ export async function validateActiveEditMedia(
   listingId: string,
   revisionId: string,
   selection: ActiveEditMedia,
-  minimumPhotos: 1 | 5,
+  minimumPhotos: 1 | 3,
 ) {
   if (selection.photoIds.length < minimumPhotos)
     throw new BadRequestException(
@@ -110,7 +110,7 @@ export async function applyActiveEditMedia(
   listingId: string,
   revisionId: string,
   selection: ActiveEditMedia,
-  minimumPhotos: 1 | 5,
+  minimumPhotos: 1 | 3,
   media: Pick<Media, 'reclassifyReady'>,
 ) {
   const { floorPlanIds, removed, kindChanges } = await validateActiveEditMedia(

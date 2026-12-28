@@ -1,3 +1,4 @@
+import { configuredRegions, regionCodeSchema } from '../geo/regions';
 import type { Sql } from '../database/database';
 
 // A public agent identity does not grant an agency account any new role.
@@ -31,16 +32,39 @@ export const ownerPublished = `EXISTS (
       AND consent.created_at=p.published_at
   )`;
 
+// Only the immutable local catalogue, validated to ASCII identifiers, supplies
+// this constant. Request parameters are always bound separately.
+const configuredCodes = configuredRegions()
+  .codes()
+  .map((code) => {
+    const valid = regionCodeSchema.parse(code);
+    return "'" + valid.replaceAll("'", "''") + "'";
+  })
+  .join(',');
+
+export const configuredProfessionalRegion = `r.region_code IN (${configuredCodes})`;
+
 export const visibleProfessionals = `
         FROM public_professional_regions r
         JOIN public_professional_profiles p ON p.id = r.profile_id
         LEFT JOIN users u ON u.id = p.agent_id
         LEFT JOIN organizations o ON o.id = p.agency_id
         WHERE p.published_at <= now()
+          AND ${configuredProfessionalRegion}
           AND ((u.active AND (u.role = 'agent' OR (u.role='agency' AND ${ownerPublished} AND EXISTS (${activeOwner})))
             AND u.registration_approval_state = 'approved'
             AND u.email_verified_at IS NOT NULL AND u.phone_verified_at IS NOT NULL)
-            OR (o.active AND o.kind = 'agency'))
+            OR (o.active AND o.kind = 'agency' AND EXISTS (
+              SELECT 1 FROM users creator
+              JOIN memberships membership ON membership.user_id=creator.id
+                AND membership.organization_id=o.id AND membership.active
+                AND membership.role='owner'
+              WHERE creator.id=o.created_by AND creator.active
+                AND creator.role IN ('agency','admin')
+                AND creator.registration_approval_state='approved'
+                AND creator.phone_verified_at IS NOT NULL
+                AND creator.email_verified_at IS NOT NULL
+            )))
 `;
 
 // The same portfolio underlies a profile, the directory and listing author cards.

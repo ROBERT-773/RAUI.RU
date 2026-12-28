@@ -1,5 +1,7 @@
 // Keep the attempt key until acceptance, including an interrupted response or tab reload.
-const active = new Map<string, string>();
+export type PhotoUploadSlot = { id: string; position: number };
+type Attempt = { key: string; uploadBatch?: PhotoUploadSlot };
+const active = new Map<string, Attempt>();
 
 // Keep no local photos or filenames here. This tab may be discarded by the OS
 // while the browser is in the background. The server remains authoritative.
@@ -20,6 +22,7 @@ export async function listingUploadAttempt(
   file: File,
   base64: string,
   fallback: string,
+  uploadBatch?: PhotoUploadSlot,
 ) {
   const fingerprint = crypto.subtle
     ? Array.from(
@@ -35,16 +38,26 @@ export async function listingUploadAttempt(
   const slot =
     'raui-media-attempt:' +
     JSON.stringify([listingId, kind, file.name, file.type, fingerprint]);
-  let key = active.get(slot) ?? fallback;
+  let attempt: Attempt = active.get(slot) ?? {
+    key: fallback,
+    ...(uploadBatch && { uploadBatch }),
+  };
   try {
-    key = sessionStorage.getItem(slot) ?? key;
-    sessionStorage.setItem(slot, key);
+    const stored = sessionStorage.getItem(slot);
+    if (stored) {
+      // Older pending uploads had no batch in their request body.
+      const saved = stored.startsWith('{')
+        ? (JSON.parse(stored) as Attempt)
+        : { key: stored };
+      if (typeof saved.key === 'string') attempt = saved;
+    }
+    sessionStorage.setItem(slot, JSON.stringify(attempt));
   } catch {
     /* In-memory retries still use the original key. */
   }
-  active.set(slot, key);
+  active.set(slot, attempt);
   return {
-    key,
+    ...attempt,
     clear() {
       active.delete(slot);
       try {

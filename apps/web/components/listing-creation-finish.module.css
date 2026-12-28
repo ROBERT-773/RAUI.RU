@@ -137,6 +137,7 @@
   display: inline-flex;
   align-items: center;
   min-block-size: 44px;
+  color: var(--cabinet-link);
   font-weight: 650;
   overflow-wrap: anywhere;
   text-underline-offset: 0.2em;

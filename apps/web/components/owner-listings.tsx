@@ -1,4 +1,10 @@
 'use client';
+import { compactPhoto } from '../lib/compact-photo';
+import {
+  usePhotoRefusals,
+  RefusedPhotos,
+  type Refusal,
+} from './draft-photo-refusals';
 import { recordStatisticsGoal } from '../lib/metrika';
 import {
   cleanListingAttributes,
@@ -30,12 +36,13 @@ import { flushSync } from 'react-dom';
 import {
   listingUploadAttempt,
   listingBatchPending,
+  type PhotoUploadSlot,
 } from '../lib/listing-upload-attempt';
 import {
   InvalidListingFile,
   listingUploadSelection,
+  runListingUploads,
   prepareListingFile,
-  prepareNextPhoto,
   readListingFile,
 } from '../lib/listing-upload-files';
 import { useBeforeUnload } from '../lib/use-before-unload';
@@ -122,6 +129,8 @@ import creationStyles from './listing-creation-progress.module.css';
 import finishStyles from './listing-creation-finish.module.css';
 import {
   hasReadyPreview,
+  mediaReadyForModeration,
+  photoHint,
   readyListingPhotos,
   type ListingFile as Media,
 } from '../lib/listing-photo-order';
@@ -396,10 +405,10 @@ const quotaDate = new Intl.DateTimeFormat('ru-RU', {
   month: 'long',
   year: 'numeric',
 });
-function mediaReadyForModeration(media: Media[]) {
-  const count = media.filter(({ kind }) => kind === 'photo').length;
-  return count >= 5 && count <= 21 && media.every(hasReadyPreview);
+function isProcessingImage(item: Media) {
+  return ['accepted', 'queued', 'pending', 'processing'].includes(item.state);
 }
+
 // A photo that finishes processing after the order was saved can follow
 // the manually ranked photos without invalidating the selected cover.
 function matchesPhotoOrder(media: Media[], ids: string[]) {
@@ -842,6 +851,7 @@ function OwnerListingsWorkspace({
   const [interruptedBatch, setInterruptedBatch] = useState(false);
   const uploadPending =
     uploadProgress?.files.some(({ phase }) => phase !== 'invalid') ?? false;
+  const photoBatchPending = uploadPending && uploadProgress?.kind === 'photo';
   const epoch = useRef(0),
     mounted = useRef(true),
     acting = useRef(false);
@@ -859,8 +869,11 @@ function OwnerListingsWorkspace({
       file: File;
       key: string;
       base64?: string;
+      replaceNote?: string;
+      uploadBatch?: PhotoUploadSlot;
     }[]
   >([]);
+  const uploadedPhotoSlots = useRef(new Map<string, PhotoUploadSlot>());
   const refreshQuota = useCallback(async () => {
     const request = ++quotaGeneration.current;
     const identity = identityGeneration.current;
@@ -1632,7 +1645,9 @@ function OwnerListingsWorkspace({
           action === 'renew' &&
           (row.status !== 'published' || row.publication_expired)
         ) {
-          skip('Продлить можно только активное объявление.');
+          skip(
+            'Для снятого объявления откройте «Продлить» в меню и пройдите модерацию повторно.',
+          );
           continue;
         }
         if (
@@ -2553,10 +2568,9 @@ function OwnerListingsWorkspace({
       : failedPhotos
         ? `Не удалось обработать фото: ${failedPhotos} из ${photoCount}. Проверьте раздел «Фото».`
         : 'Обрабатываем фотографии. Обложка появится автоматически.';
-  const processingImages = media.some((item) =>
-    ['accepted', 'queued', 'pending', 'processing'].includes(item.state),
-  );
+  const processingImages = media.some(isProcessingImage);
   const listingId = listing?.id;
+  const refusals = usePhotoRefusals(editable ? listingId : undefined);
   const listingStatus = listing?.status;
   const activityRow =
     activityTarget &&
@@ -2677,6 +2691,11 @@ function OwnerListingsWorkspace({
       focusBeforeOpen.current = null;
     }
   }, [listingId, listingStatus, loading, publishedEditing]);
+  const completedPhotos =
+    uploadProgress?.kind === 'photo' && !uploadProgress.files.length
+      ? uploadProgress.batch
+      : undefined;
+  const checkedPhotos = useRef<UploadProgress['batch']>(undefined);
   useEffect(() => {
     if (
       !allowed ||
@@ -2688,8 +2707,10 @@ function OwnerListingsWorkspace({
       return;
     let active = true;
     let checkingImages = false;
-    const timer = window.setInterval(async () => {
-      if (checkingImages || acting.current) return;
+    let followUp: number | undefined;
+    const started = performance.now();
+    const checkImages = async (afterUpload = false) => {
+      if (!active || checkingImages || acting.current) return;
       checkingImages = true;
       try {
         const updated = mediaRefreshNeeded ? await refresh(listingId) : null;
@@ -2715,6 +2736,14 @@ function OwnerListingsWorkspace({
           }
           setMedia(images);
           setMediaRefreshNeeded(false);
+          // One bounded follow-up only for a successful, still-pending batch.
+          if (
+            afterUpload &&
+            performance.now() - started < 1500 &&
+            images.some(isProcessingImage)
+          ) {
+            followUp = window.setTimeout(() => void checkImages(), 450);
+          }
         }
       } catch (failure) {
         if (
@@ -2730,15 +2759,31 @@ function OwnerListingsWorkspace({
       } finally {
         checkingImages = false;
       }
-    }, 3000);
+    };
+    const timer = window.setInterval(checkImages, 3000);
+    // Keep the normal cadence and the single-request guard for slow batches.
+    const early =
+      completedPhotos &&
+      completedPhotos.added > 0 &&
+      completedPhotos !== checkedPhotos.current &&
+      processingImages &&
+      !mediaRefreshNeeded
+        ? window.setTimeout(() => {
+            checkedPhotos.current = completedPhotos;
+            void checkImages(true);
+          }, 200)
+        : undefined;
     return () => {
       active = false;
+      window.clearTimeout(early);
+      window.clearTimeout(followUp);
       window.clearInterval(timer);
     };
   }, [
     allowed,
     listingId,
     processingImages,
+    completedPhotos,
     mediaRefreshNeeded,
     mediaRefresh,
     busy,
@@ -2808,19 +2853,13 @@ function OwnerListingsWorkspace({
     ? 'Дождитесь обновления списка файлов.'
     : uploadPending
       ? 'Завершите загрузку выбранных файлов.'
-      : failedPhotos
-        ? `Не обработано фото: ${failedPhotos}. Проверьте снимки с ошибкой.`
-        : processingImages
-          ? 'Обрабатываем файлы. Готово фото: ' +
-            readyPhotos +
-            ' из ' +
-            photoCount +
-            '.'
-          : !ready
-            ? readyPhotos < 5
-              ? `Готово ${readyPhotos} из 5 необходимых фото.`
-              : 'Проверьте обработку всех файлов и лимит в 21 фото.'
-            : undefined;
+      : processingImages
+        ? `Ждём окончания проверки. Осталось файлов: ${media.filter(isProcessingImage).length}.`
+        : !ready
+          ? readyPhotos < 3
+            ? `Нужно 3 проверенных фото. Добавьте ещё ${3 - readyPhotos}.`
+            : 'Проверьте планировку и готовность файлов.'
+          : undefined;
   const previewBlocked = Boolean(
     !ready ||
     textBlocked ||
@@ -3060,11 +3099,12 @@ function OwnerListingsWorkspace({
   }
   const creationStep = creationOnly && !readOnly && (editable || previewOpen);
   const editorStep = stagedCreation ? creationStages[creationStage].step : 6;
-  const photoStatus = !photoProblem
-    ? undefined
-    : readyPhotos < 5 && !mediaRefreshNeeded
-      ? `Фото для модерации · ${readyPhotos} из 5`
-      : 'Фото ещё не готовы к модерации';
+  const photoStatus =
+    !photoProblem || photoBatchPending
+      ? undefined
+      : readyPhotos < 3 && !mediaRefreshNeeded
+        ? `Фото для модерации · ${readyPhotos} из 3`
+        : 'Фото ещё не готовы к модерации';
   const previewStep = 8;
   const finishStep = creationStep
     ? previewOpen
@@ -3688,21 +3728,30 @@ function OwnerListingsWorkspace({
     >
       {editable && (
         <div className={finishStyles.photoHelp}>
-          {readyPhotos < 5 && !mediaRefreshNeeded && (
-            <p role="status">
-              Для модерации нужно минимум 5 фото. Готово {readyPhotos} из 5,
-              осталось {5 - readyPhotos}.
-              {stagedCreation &&
-                ' Можно перейти к описанию и добавить фото позже.'}
-            </p>
-          )}
-          {photoCount === 0 && (
+          {!mediaRefreshNeeded &&
+            !photoBatchPending &&
+            (processingImages ? (
+              <p role="status">
+                Ждём окончания проверки. Осталось файлов:{' '}
+                {media.filter(isProcessingImage).length}.
+              </p>
+            ) : (
+              readyPhotos < 5 && (
+                <p role="status">
+                  {photoHint(readyPhotos)}
+                  {stagedCreation &&
+                    readyPhotos < 3 &&
+                    ' Можно перейти к описанию и добавить фото позже.'}
+                </p>
+              )
+            ))}
+          {photoCount === 0 && !photoBatchPending && (
             <p>
-              Добавьте от 5 до 21 фото. JPEG, PNG, WebP или HEIC/HEIF, до 10 МБ
+              Добавьте от 3 до 21 фото. JPEG, PNG, WebP или HEIC/HEIF, до 10 МБ
               и 40 мегапикселей на файл.
             </p>
           )}
-          {photoCount >= 21 && (
+          {photoCount >= 21 && !photoBatchPending && (
             <p>
               Достигнут лимит. Чтобы добавить новый снимок, сначала удалите один
               из загруженных. Поворот и удаление доступны под фото.
@@ -3766,8 +3815,28 @@ function OwnerListingsWorkspace({
         !uploadProgress?.files.some(
           (item) => item.rejection?.accountBlocked,
         ) && <p role="alert">Аккаунт заблокирован</p>}
+      {editable && refusals.warning && (
+        <p role="alert">
+          Не удалось сверить причины отказа с черновиком. Обновите список.
+        </p>
+      )}
+      {editable && (
+        <RefusedPhotos
+          items={refusals.items}
+          disabled={busy || creating || uploadPending || imageBlocked}
+          onRemove={(id) =>
+            void run(async () => {
+              await refusals.update(id);
+            })
+          }
+          onReplace={(id, file) => queueImages(listing.id, 'photo', [file], id)}
+        />
+      )}
       {listing.status !== 'published' && (
         <ListingMediaGallery
+          onReplaceFailed={(item, file) =>
+            queueImages(listing.id, 'photo', [file], undefined, item)
+          }
           key={listing.id}
           photoLayout={creationOnly ? 'creation' : 'tiles'}
           category={property?.category_code}
@@ -3816,6 +3885,7 @@ function OwnerListingsWorkspace({
           localFiles={localMedia}
           media={media}
           photoCount={photoCount}
+          showPhotoStatus={!photoBatchPending}
           refreshNeeded={mediaRefreshNeeded}
           editable={Boolean(editable)}
           photoActionsDisabled={
@@ -4272,80 +4342,87 @@ function OwnerListingsWorkspace({
                     }
                   />
                 )}
-                {!creationOnly && owner && quota?.applies !== false && (
-                  <section
-                    className="panel"
-                    aria-label="Лимит публикации объектов"
-                  >
-                    <h2>Лимит публикации объектов</h2>
-                    {quotaLoading && (
-                      <p role="status">Загружаем лимит публикации…</p>
-                    )}
-                    {quota?.applies && (
-                      <p>
-                        Активных объявлений: {quota.publishedObjects} из{' '}
-                        {quota.limit}. Свободных мест: {quota.remaining}.
-                      </p>
-                    )}
-                    {quota?.applies &&
-                      quota.publishedObjects! >= quota.limit! && (
+                {(!creationOnly || quota?.remaining === 0) &&
+                  owner &&
+                  quota?.applies !== false && (
+                    <section
+                      className="panel"
+                      aria-label="Лимит публикации объектов"
+                    >
+                      <h2>Лимит публикации объектов</h2>
+                      {quotaLoading && (
+                        <p role="status">Загружаем лимит публикации…</p>
+                      )}
+                      {quota?.applies && (
                         <p>
-                          Лимит новых объектов достигнут. Уже опубликованные
-                          объявления сохраняются. Чтобы освободить место,
-                          приостановите действующее объявление.
+                          Активных объявлений: {quota.publishedObjects} из{' '}
+                          {quota.limit}. Свободных мест: {quota.remaining}.
                         </p>
                       )}
-                    {quota?.applies && quota.monthly && (
-                      <>
-                        <p>
-                          Публикаций за месяц: {quota.monthly.used} из{' '}
-                          {quota.monthly.limit}. Осталось:{' '}
-                          {quota.monthly.remaining}.
+                      {quota?.applies &&
+                        quota.publishedObjects! >= quota.limit! && (
+                          <p>
+                            Лимит новых объектов достигнут. Уже опубликованные
+                            объявления сохраняются. Чтобы освободить место,
+                            приостановите действующее объявление.
+                          </p>
+                        )}
+                      {quota?.applies && quota.monthly && (
+                        <>
+                          <p>
+                            Публикаций за месяц: {quota.monthly.used} из{' '}
+                            {quota.monthly.limit}. Осталось:{' '}
+                            {quota.monthly.remaining}.
+                          </p>
+                          <p>
+                            {quota.monthly.remaining === 0
+                              ? 'Для следующей публикации дождитесь обновления лимита'
+                              : 'Лимит обновится'}{' '}
+                            <time dateTime={quota.monthly.resetsAt}>
+                              {quotaDate.format(
+                                new Date(quota.monthly.resetsAt),
+                              )}
+                            </time>{' '}
+                            в 00:00 по Москве.
+                          </p>
+                        </>
+                      )}
+                      {quotaError && (
+                        <p role="alert">
+                          Не удалось загрузить лимит публикации. Обновите
+                          данные.
                         </p>
-                        <p>
-                          {quota.monthly.remaining === 0
-                            ? 'Для следующей публикации дождитесь обновления лимита'
-                            : 'Лимит обновится'}{' '}
-                          <time dateTime={quota.monthly.resetsAt}>
-                            {quotaDate.format(new Date(quota.monthly.resetsAt))}
-                          </time>{' '}
-                          в 00:00 по Москве.
-                        </p>
-                      </>
-                    )}
-                    {quotaError && (
-                      <p role="alert">
-                        Не удалось загрузить лимит публикации. Обновите данные.
+                      )}
+                      <p>
+                        Разрешено одно активное объявление и три публикации в
+                        календарный месяц.
                       </p>
-                    )}
-                    <p>
-                      Разрешено одно активное объявление и три публикации в
-                      календарный месяц.
-                    </p>
-                    <p>
-                      Приостановка не уменьшает число публикаций за месяц.
-                      Повторная публикация тоже учитывается в лимите.
-                      Календарный месяц считается по московскому времени.
-                    </p>
-                    <p>
-                      Если одобрение не прошло из-за лимита, заявка остаётся на
-                      модерации. Сотрудник может повторить одобрение, когда оба
-                      лимита позволяют опубликовать объявление.
-                    </p>
-                    <p>
-                      Создавать и редактировать черновики, добавлять фотографии
-                      и отправлять объявления на модерацию можно и при
-                      достигнутом лимите.
-                    </p>
-                    <button
-                      type="button"
-                      disabled={quotaLoading}
-                      onClick={() => void refreshQuota()}
-                    >
-                      Обновить лимит публикации
-                    </button>
-                  </section>
-                )}
+                      <p>
+                        Приостановка не уменьшает число публикаций за месяц.
+                        Повторная публикация тоже учитывается в лимите.
+                        Календарный месяц считается по московскому времени.
+                      </p>
+                      <p>
+                        Если одобрение не прошло из-за лимита, заявка остаётся
+                        на модерации. Сотрудник может повторить одобрение, когда
+                        оба лимита позволяют опубликовать объявление.
+                      </p>
+                      <p>
+                        При исчерпанном лимите можно сохранить заполненную
+                        форму. Чтобы создать новый объект и добавить к нему
+                        фото, нужно свободное место по обоим лимитам. Уже
+                        созданные объявления можно редактировать и отправлять на
+                        модерацию.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={quotaLoading}
+                        onClick={() => void refreshQuota()}
+                      >
+                        Обновить лимит публикации
+                      </button>
+                    </section>
+                  )}
                 {(!creationOnly || (!readOnly && !creationListing)) && (
                   <NewListing
                     key={accountUserId}
@@ -4366,6 +4443,10 @@ function OwnerListingsWorkspace({
                     }}
                     disabled={busy || loading || hasUnsavedChanges}
                     onCreated={createListing}
+                    {...(owner && {
+                      onQuotaDenied: refreshQuota,
+                      capacityAvailable: (quota?.remaining ?? 0) > 0,
+                    })}
                   >
                     {!creationOnly && draftToReopen && (
                       <button
@@ -5454,14 +5535,36 @@ function OwnerListingsWorkspace({
   ) : (
     content
   );
+  async function rememberRefusals(notes: Refusal[]) {
+    if (!notes.length) return;
+    const saved = await refusals.update(notes);
+    if (!saved) return;
+    setUploadProgress((progress) => {
+      if (!progress) return null;
+      const files = progress.files.filter(
+        (f) => !saved.some((row) => row.id === f.key),
+      );
+      return {
+        ...progress,
+        files,
+        dismissed:
+          (progress.dismissed ?? 0) + progress.files.length - files.length,
+      };
+    });
+  }
   function queueImages(
     listingId: string,
     kind: 'photo' | 'floor_plan',
     files: File[],
+    replaceNote?: string,
+    failedItem?: Media,
   ) {
     if (!files.length) return;
     void run(async () => {
-      if (kind === 'photo' && files.length > 21 - photoCount)
+      if (
+        kind === 'photo' &&
+        files.length > 21 - photoCount + (failedItem ? 1 : 0)
+      )
         throw new Error(
           `Выбрано файлов: ${files.length}. Можно добавить ещё ${Math.max(0, 21 - photoCount)} фото.`,
         );
@@ -5470,10 +5573,39 @@ function OwnerListingsWorkspace({
           `Выбрано файлов: ${files.length}. Выберите один файл планировки.`,
         );
       const selection = listingUploadSelection(files);
+      if (failedItem && selection[0]?.phase === 'waiting') {
+        await api(`v1/media/${failedItem.id}`, 'DELETE');
+        setMedia((list) => list.filter((f) => f.id !== failedItem.id));
+      }
+      const batchId = kind === 'photo' ? crypto.randomUUID() : undefined;
+      uploadedPhotoSlots.current.clear();
       setUploadProgress({ total: files.length, kind, files: selection });
       upload.current = selection
         .filter(({ phase }) => phase === 'waiting')
-        .map(({ key, file }) => ({ key, file, listingId, kind }));
+        .map(({ key, file, position }) => ({
+          key,
+          file,
+          listingId,
+          kind,
+          ...(replaceNote && { replaceNote }),
+          ...(batchId && {
+            uploadBatch: { id: batchId, position: position - 1 },
+          }),
+        }));
+      if (kind === 'photo')
+        await rememberRefusals(
+          selection
+            .filter((f) => f.phase === 'invalid')
+            .map((f) => ({
+              id: f.key,
+              position: f.position,
+              reason: f.message?.includes('10 МБ')
+                ? 'size'
+                : f.message?.includes('имя')
+                  ? 'name'
+                  : 'format',
+            })),
+        );
       if (!upload.current.length)
         throw new Error(
           'Выберите подходящие файлы. Причина указана рядом с каждым именем.',
@@ -5530,141 +5662,246 @@ function OwnerListingsWorkspace({
     let batch = initial;
     let sent = 0;
     let refreshFailed = false;
-    let prepared: ReturnType<typeof prepareNextPhoto>;
+    // Check once while at least four more files are still outstanding.
+    const longBatch = upload.current.length >= 12 && !resumed;
+    const previewPath = `v1/media/listing/${first.listingId}`;
+    let preview: AbortController | undefined;
+    async function showProcessedPhotos(signal: AbortSignal, ids: Set<string>) {
+      const images = await api<Media[]>(previewPath, 'GET', undefined, {
+        signal,
+      }).catch(() => null);
+      // A failed or stale preview must never interrupt the upload or replace
+      // the authoritative refresh, which also reconciles the draft version.
+      if (!Array.isArray(images) || signal.aborted || !current()) return;
+      const processed = new Map(
+        images
+          .filter(
+            (item) =>
+              ids.has(item.id) &&
+              (item.state === 'ready' || item.state === 'failed'),
+          )
+          .map((item) => [item.id, item]),
+      );
+      if (processed.size)
+        setMedia((previous) =>
+          previous.map((item) =>
+            isProcessingImage(item) ? (processed.get(item.id) ?? item) : item,
+          ),
+        );
+    }
     try {
       while (current() && upload.current.length) {
-        const pending = upload.current[0]!;
-        markUpload(pending.key, 'reading');
-        let posted = false;
-        let attempt:
-          Awaited<ReturnType<typeof listingUploadAttempt>> | undefined;
-        try {
-          if (!pending.base64) {
-            const ready =
-              prepared?.source === pending.file
-                ? await prepared.result
-                : undefined;
-            prepared = undefined;
-            if (!current()) return;
-            pending.file =
-              ready?.file ?? (await prepareListingFile(pending.file));
-            if (!current()) return;
-            pending.base64 =
-              ready?.base64 ?? (await readListingFile(pending.file));
-          }
-          if (!current()) return;
-          attempt = await listingUploadAttempt(
-            pending.listingId,
-            pending.kind,
-            pending.file,
-            pending.base64,
-            pending.key,
-          );
-          if (!current()) return;
-          markUpload(pending.key, 'sending');
-          const next = upload.current[1];
-          if (next && next.kind === 'photo' && !next.base64) {
-            prepared = prepareNextPhoto(
-              pending.file,
-              next.file,
-              () => current() && upload.current.includes(next),
-            );
-          }
-          posted = true;
-          const receipt = await api<{ id: string; state?: string }>(
-            'v1/media',
-            'POST',
-            {
-              listingId: pending.listingId,
-              ...(pending.kind === 'floor_plan' ? { kind: pending.kind } : {}),
-              filename: pending.file.name,
-              mime: pending.file.type,
-              base64: pending.base64,
-            },
-            { idempotencyKey: attempt.key },
-          );
-          if (!receipt?.id)
-            throw new Error('Сервер не вернул идентификатор файла.');
-          attempt.clear();
-          if (!current()) return;
-          upload.current.shift();
-          sent++;
-          if (!batch.knownIds.includes(receipt.id))
-            batch = {
-              ...batch,
-              knownIds: [...batch.knownIds, receipt.id],
-              added: batch.added + 1,
-            };
-          const confirmed = batch;
-          setLocalMedia((previous) =>
-            previous[receipt.id]
-              ? previous
-              : { ...previous, [receipt.id]: pending.file },
-          );
-          setMedia((previous) =>
-            previous.some((item) => item.id === receipt.id)
-              ? previous
-              : [
-                  ...previous,
-                  {
-                    id: receipt.id,
-                    kind: pending.kind,
-                    state: receipt.state ?? 'accepted',
+        const outcomes = await runListingUploads(
+          upload.current,
+          async (pending) => {
+            markUpload(pending.key, 'reading');
+            let posted = false;
+            let attempt:
+              Awaited<ReturnType<typeof listingUploadAttempt>> | undefined;
+            try {
+              if (!pending.base64) {
+                pending.file = await prepareListingFile(pending.file);
+                if (pending.kind === 'photo')
+                  pending.file = await compactPhoto(pending.file);
+                if (!current()) return;
+                pending.base64 = await readListingFile(pending.file);
+              }
+              if (!current()) return;
+              attempt = await listingUploadAttempt(
+                pending.listingId,
+                pending.kind,
+                pending.file,
+                pending.base64,
+                pending.key,
+                pending.uploadBatch,
+              );
+              if (!current()) return;
+              markUpload(pending.key, 'sending');
+              posted = true;
+              const receipt = await api<{ id: string; state?: string }>(
+                'v1/media',
+                'POST',
+                {
+                  listingId: pending.listingId,
+                  ...(pending.kind === 'floor_plan'
+                    ? { kind: pending.kind }
+                    : {}),
+                  ...(attempt.uploadBatch && {
+                    uploadBatch: attempt.uploadBatch,
+                  }),
+                  filename: pending.file.name,
+                  mime: pending.file.type,
+                  base64: pending.base64,
+                },
+                {
+                  idempotencyKey: attempt.key,
+                  draftPhoto: pending.file,
+                  ...(typeof AbortSignal.timeout === 'function'
+                    ? {
+                        signal: AbortSignal.timeout(
+                          Math.max(
+                            90000,
+                            Math.ceil(pending.file.size / 16384) * 1000,
+                          ),
+                        ),
+                      }
+                    : {}),
+                },
+              );
+              if (!receipt?.id)
+                throw new Error('Сервер не вернул идентификатор файла.');
+              attempt.clear();
+              if (!current()) return;
+
+              sent++;
+              const { id } = receipt;
+              if (!batch.knownIds.includes(id)) {
+                batch = {
+                  ...batch,
+                  knownIds: [...batch.knownIds, id],
+                  added: batch.added + 1,
+                };
+                if (attempt.uploadBatch)
+                  uploadedPhotoSlots.current.set(id, attempt.uploadBatch);
+              }
+              const confirmed = batch;
+              const slot = uploadedPhotoSlots.current.get(id);
+              const positions = new Map(uploadedPhotoSlots.current);
+              setLocalMedia((previous) =>
+                previous[id] ? previous : { ...previous, [id]: pending.file },
+              );
+              setMedia((previous) => {
+                if (previous.some((item) => item.id === id)) return previous;
+                const photo = {
+                  id,
+                  kind: pending.kind,
+                  state: receipt.state ?? 'accepted',
+                };
+                if (!slot) return [...previous, photo];
+                const right = previous.findIndex((item) => {
+                  const position = positions.get(item.id);
+                  return (
+                    position?.id === slot.id &&
+                    position.position > slot.position
+                  );
+                });
+                return right < 0
+                  ? [...previous, photo]
+                  : [
+                      ...previous.slice(0, right),
+                      photo,
+                      ...previous.slice(right),
+                    ];
+              });
+              setUploadProgress(
+                (previous) =>
+                  previous && {
+                    ...previous,
+                    batch: confirmed,
+                    files: previous.files.filter(
+                      ({ key }) => key !== pending.key,
+                    ),
                   },
-                ],
-          );
-          setUploadProgress(
-            (previous) =>
-              previous && {
-                ...previous,
-                batch: confirmed,
-                files: previous.files.filter(({ key }) => key !== pending.key),
-              },
-          );
-        } catch (error) {
-          const rejected =
-            error instanceof ApiError &&
-            error.status >= 400 &&
-            error.status < 500 &&
-            error.status !== 408;
-          if (rejected) attempt?.clear();
-          if (!current()) return;
-          if (error instanceof ListingImageError) {
-            upload.current.shift();
-            markUpload(pending.key, 'invalid', error.message, error);
-            if (error.accountBlocked) {
-              setImageBlocked(true);
-              for (const remaining of upload.current)
-                markUpload(remaining.key, 'invalid', 'Загрузка остановлена.');
-              upload.current = [];
-              return;
+              );
+              if (longBatch && sent === 8) {
+                preview = new AbortController();
+                void showProcessedPhotos(
+                  preview.signal,
+                  new Set(batch.knownIds.slice(initial.knownIds.length)),
+                );
+              }
+              return { pending, outcome: 'accepted' as const };
+            } catch (error) {
+              const rejected =
+                error instanceof ApiError &&
+                error.status >= 400 &&
+                error.status < 500 &&
+                error.status !== 408;
+              if (rejected) attempt?.clear();
+              return {
+                pending,
+                error,
+                uncertain: posted && !rejected,
+                outcome: 'failed' as const,
+              };
             }
+          },
+        );
+
+        if (!current()) return;
+        const notes: Refusal[] = [];
+        const finished = new Set<string>();
+        let stop: { error: unknown } | undefined;
+        let accountBlocked = false;
+        for (const result of outcomes) {
+          if (!result) continue;
+          const { pending } = result;
+          if (result.outcome === 'accepted') {
+            if (pending.replaceNote) await refusals.update(pending.replaceNote);
+            finished.add(pending.key);
             continue;
           }
-          if (
+          const { error, uncertain } = result;
+          const note = {
+            id: pending.key,
+            position: (pending.uploadBatch?.position ?? 0) + 1,
+          };
+          if (error instanceof ListingImageError) {
+            finished.add(pending.key);
+            markUpload(pending.key, 'invalid', error.message, error);
+            accountBlocked ||= error.accountBlocked;
+            if (!error.accountBlocked && pending.kind === 'photo')
+              notes.push({
+                ...note,
+                reason:
+                  error.code === 'PERSON_IN_IMAGE'
+                    ? 'person'
+                    : error.code === 'NOT_REAL_ESTATE'
+                      ? 'unrelated'
+                      : 'policy',
+              });
+          } else if (
             error instanceof InvalidListingFile ||
             (error instanceof ApiError &&
               [400, 413, 415, 422].includes(error.status))
           ) {
-            upload.current.shift();
+            finished.add(pending.key);
             markUpload(pending.key, 'invalid', error.message);
-            continue;
-          }
-          const uncertain = posted && !rejected;
-          markUpload(
-            pending.key,
-            uncertain ? 'uncertain' : 'error',
-            !uncertain && error instanceof Error ? error.message : undefined,
-          );
-          if (uncertain)
-            throw new Error(
-              `Не удалось подтвердить передачу файла «${pending.file.name}». Повторите отправку в строке файла.`,
-              { cause: error },
+            if (pending.kind === 'photo')
+              notes.push({
+                ...note,
+                reason:
+                  error instanceof InvalidListingFile ? 'format' : 'invalid',
+              });
+          } else {
+            markUpload(
+              pending.key,
+              uncertain ? 'uncertain' : 'error',
+              !uncertain && error instanceof Error ? error.message : undefined,
             );
-          throw error;
+            stop ??= {
+              error: uncertain
+                ? new Error(
+                    `Не удалось подтвердить передачу файла «${pending.file.name}». Повторите отправку в строке файла.`,
+                    { cause: error },
+                  )
+                : error,
+            };
+          }
         }
+        upload.current = upload.current.filter(({ key }) => !finished.has(key));
+        if (accountBlocked) {
+          setImageBlocked(true);
+          for (const remaining of upload.current)
+            markUpload(remaining.key, 'invalid', 'Загрузка остановлена.');
+          upload.current = [];
+          return;
+        }
+        await rememberRefusals(notes);
+        if (stop) throw stop.error;
       }
     } finally {
+      preview?.abort();
       if (current() && !upload.current.length)
         listingBatchPending(first.listingId, false);
       if (current() && sent > 0) {

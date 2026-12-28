@@ -94,6 +94,17 @@ function smsRateLimitError(
     limitReason,
   );
 }
+export class PublicationQuotaError extends ApiError {
+  constructor(readonly monthly: boolean) {
+    super(
+      monthly
+        ? 'За календарный месяц можно опубликовать три объявления. Лимит обновится первого числа в 00:00 по Москве.'
+        : 'Разрешено одно активное объявление. Чтобы освободить место, приостановите действующее объявление.',
+      409,
+    );
+  }
+}
+
 export class ListingDraftLimitError extends ApiError {
   constructor(readonly limit?: number) {
     super(
@@ -196,6 +207,7 @@ function recoverCsrf(listing: boolean) {
   }));
 }
 type ApiOptions = {
+  draftPhoto?: File;
   idempotencyKey?: string;
   requireSession?: boolean;
   signal?: AbortSignal;
@@ -249,19 +261,32 @@ async function requestApi<T>(
     (['GET', 'HEAD'].includes(normalizedMethod) &&
       !path.startsWith('v1/auth/verification/phone/otp'));
   const request = scheduleRead ? fetchApiRead : fetch;
+  const binary =
+    path === 'v1/media' && normalizedMethod === 'POST' && options?.draftPhoto
+      ? options.draftPhoto
+      : undefined;
+  const payload = binary
+    ? new Blob(
+        [
+          JSON.stringify({ ...(body as object), base64: undefined }) + '\n',
+          binary,
+        ],
+        { type: 'application/octet-stream' },
+      )
+    : undefined;
   const response = await request('/api/' + path, {
     method,
     ...(options?.signal && { signal: options.signal }),
     ...(readOnlyPost ? { credentials: 'omit' } : {}),
     headers: {
-      'Content-Type': 'application/json',
+      'Content-Type': payload?.type ?? 'application/json',
       ...(sessionProbe ? { [guestSessionProbeHeader]: '1' } : {}),
       ...(options?.idempotencyKey
         ? { 'Idempotency-Key': options.idempotencyKey }
         : {}),
       ...(token ? { 'X-CSRF-Token': token } : {}),
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(body === undefined ? {} : { body: payload ?? JSON.stringify(body) }),
     cache: 'no-store',
   });
   if (sessionProbe && response.status === 204)
@@ -610,11 +635,8 @@ async function requestApi<T>(
         (failure.code === 'OWNER_PUBLICATION_QUOTA_EXCEEDED' ||
           failure.code === 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED')
       )
-        throw new ApiError(
-          failure.code === 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED'
-            ? 'Достигнут лимит: три публикации в календарный месяц.'
-            : 'Разрешено одно активное объявление. Приостановите действующее объявление; сотрудник сможет повторить проверку текущей заявки.',
-          response.status,
+        throw new PublicationQuotaError(
+          failure.code === 'OWNER_MONTHLY_PUBLICATION_QUOTA_EXCEEDED',
         );
     }
     if (response.status === 429) throw rateLimitError(response);

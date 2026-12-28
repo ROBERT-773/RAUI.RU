@@ -57,6 +57,8 @@ export default function ListingUploadProgress({
       ? received - progress.batch.added
       : 0;
   const sending = progress.files.find((item) => item.phase === 'sending');
+  const waiting = progress.files.filter(({ phase }) => phase === 'waiting');
+  const visible = progress.files.filter(({ phase }) => phase !== 'waiting');
   // Keep the completion announcement for screen readers. Once the files
   // are in the gallery, its counter is the single visible receipt.
   const completed =
@@ -67,8 +69,7 @@ export default function ListingUploadProgress({
       className={completed ? styles.quietStatus : styles.queue}
     >
       <p role="status">
-        Выбрано файлов: {progress.total}. Принято сервером: {received} из{' '}
-        {progress.total}.
+        Получили подтверждение для {received} из {progress.total} файлов.
         {duplicates > 0 && (
           <>
             {' '}
@@ -77,11 +78,11 @@ export default function ListingUploadProgress({
           </>
         )}
         {sending && <> Отправляем «{sending.file.name}».</>}
-        {stopped && <> Отправка остановилась на файле «{stopped.file.name}».</>}
+        {stopped && <> Загрузка приостановлена.</>}
       </p>
-      {progress.files.length > 0 && (
+      {visible.length > 0 && (
         <ul className={styles.files}>
-          {progress.files.map((item) =>
+          {visible.map((item) =>
             item.rejection ? (
               <li key={item.key}>
                 <RejectedPhoto
@@ -133,6 +134,16 @@ export default function ListingUploadProgress({
             ),
           )}
         </ul>
+      )}
+      {waiting.length > 0 && (
+        <details>
+          <summary>Ожидают отправки · {waiting.length}</summary>
+          <ul>
+            {waiting.map((item) => (
+              <li key={item.key}>{item.file.name}</li>
+            ))}
+          </ul>
+        </details>
       )}
       {stopped && (
         <button type="button" disabled={disabled} onClick={onCancel}>

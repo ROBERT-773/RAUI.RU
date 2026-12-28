@@ -648,74 +648,81 @@ export default function ListingTermsFields({
             {hint('saleType')}
           </RequiredCard>
         )}
-        {visible('ownershipPeriod') &&
-          choices('ownershipPeriod', 'Срок владения', [
-            'Менее 3 лет',
-            'От 3 до 5 лет',
-            'Более 5 лет',
-          ])}
-        {visible('ownerCount') &&
-          (sapphire ? (
-            <div
-              className={termsStyles.owners}
-              role="group"
-              aria-label="Собственников"
-            >
-              Собственников
-              <div>
-                <button
-                  type="button"
-                  aria-label="Уменьшить количество собственников"
-                  disabled={ownerIndex === 0}
-                  onClick={() => set('ownerCount', owners[ownerIndex - 1]!)}
-                >
-                  <Minus size={20} aria-hidden="true" />
-                </button>
-                <output
-                  aria-label="Количество собственников"
-                  data-empty={!owners[ownerIndex] || undefined}
-                >
-                  {owners[ownerIndex] || 'Не указано'}
-                </output>
-                <button
-                  type="button"
-                  aria-label="Увеличить количество собственников"
-                  disabled={ownerIndex === owners.length - 1}
-                  onClick={() => set('ownerCount', owners[ownerIndex + 1]!)}
-                >
-                  <Plus size={20} aria-hidden="true" />
-                </button>
+        {houseOffer}
+        <details open>
+          <summary>
+            {visible('ownershipPeriod')
+              ? 'Собственники, жильцы и торг'
+              : 'Возможность торга'}
+          </summary>
+          {visible('ownershipPeriod') &&
+            choices('ownershipPeriod', 'Срок владения', [
+              'Менее 3 лет',
+              'От 3 до 5 лет',
+              'Более 5 лет',
+            ])}
+          {visible('ownerCount') &&
+            (sapphire ? (
+              <div
+                className={termsStyles.owners}
+                role="group"
+                aria-label="Собственников"
+              >
+                Собственников
+                <div>
+                  <button
+                    type="button"
+                    aria-label="Уменьшить количество собственников"
+                    disabled={ownerIndex === 0}
+                    onClick={() => set('ownerCount', owners[ownerIndex - 1]!)}
+                  >
+                    <Minus size={20} aria-hidden="true" />
+                  </button>
+                  <output
+                    aria-label="Количество собственников"
+                    data-empty={!owners[ownerIndex] || undefined}
+                  >
+                    {owners[ownerIndex] || 'Не указано'}
+                  </output>
+                  <button
+                    type="button"
+                    aria-label="Увеличить количество собственников"
+                    disabled={ownerIndex === owners.length - 1}
+                    onClick={() => set('ownerCount', owners[ownerIndex + 1]!)}
+                  >
+                    <Plus size={20} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : (
-            choices('ownerCount', 'Собственников', ['1', '2', '3+'])
-          ))}
-        {visible('minorOwners') && (
+            ) : (
+              choices('ownerCount', 'Собственников', ['1', '2', '3+'])
+            ))}
+          {visible('minorOwners') && (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={terms.minorOwners === true}
+                onChange={(event) => set('minorOwners', event.target.checked)}
+              />
+              Есть несовершеннолетние собственники
+            </label>
+          )}
+          {visible('registeredResidents') &&
+            choices('registeredResidents', 'Зарегистрировано жильцов', [
+              '0',
+              '1',
+              '2',
+              '3+',
+            ])}
           <label className="check-row">
             <input
               type="checkbox"
-              checked={terms.minorOwners === true}
-              onChange={(event) => set('minorOwners', event.target.checked)}
+              checked={terms.negotiable === true}
+              onChange={(event) => set('negotiable', event.target.checked)}
             />
-            Есть несовершеннолетние собственники
+            <span>Возможен торг</span>
           </label>
-        )}
-        {visible('registeredResidents') &&
-          choices('registeredResidents', 'Зарегистрировано жильцов', [
-            '0',
-            '1',
-            '2',
-            '3+',
-          ])}
-        {houseOffer}
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={terms.negotiable === true}
-            onChange={(event) => set('negotiable', event.target.checked)}
-          />
-          <span>Возможен торг</span>
-        </label>
+        </details>
         {['agent', 'agency'].includes(sellerRole ?? '') && (
           <div>
             {agentCommission}

@@ -12,6 +12,7 @@ const renditions = [
   ['small', 800, 'webp'],
   ['large', 1600, 'webp'],
 ] as const;
+const galleryRenditions = [...renditions, ['thumb', 240, 'webp']] as const;
 // Previously issued links and interrupted uploads can still own these keys.
 const legacyRenditions = [
   ['thumb', 240, 'webp'],
@@ -70,7 +71,18 @@ export function storedVariantKeys(
     kind === 'photo' && isStampedKey(id, variants.small?.key ?? '');
   const stored = new Map<string, MediaRow['variants'][string]>();
   const legacy = Boolean(variants.avif);
-  if (!legacy) {
+  const dedicated =
+    !legacy &&
+    stamped &&
+    variants.thumb?.key === objectKey(id, 'thumb', 'webp', true);
+  if (
+    dedicated &&
+    (variants.thumb?.width !== 240 ||
+      !(variants.thumb.height > 0) ||
+      (variants.small?.width ?? 0) <= 240)
+  )
+    return undefined;
+  if (!legacy && !dedicated) {
     // The existing thumb URL stays usable without a separate stored file.
     const thumb = variants.thumb;
     const small = variants.small;
@@ -84,7 +96,11 @@ export function storedVariantKeys(
     )
       return undefined;
   }
-  for (const [name, , format] of legacy ? legacyRenditions : renditions) {
+  for (const [name, , format] of legacy
+    ? legacyRenditions
+    : dedicated
+      ? galleryRenditions
+      : renditions) {
     const variant = variants[name];
     if (!variant || variant.mime !== 'image/' + format) return undefined;
     if (variant.key === objectKey(id, name, format, stamped)) {
@@ -109,7 +125,7 @@ export async function storeImageVariants(
   bytes: Buffer,
   kind: MediaKind,
   heartbeat?: () => Promise<void>,
-  options?: { reclassified: boolean },
+  options?: { reclassified?: boolean; gallery?: boolean },
 ) {
   const variants: MediaRow['variants'] = {};
   const stored = new Map<string, MediaRow['variants'][string]>();
@@ -117,7 +133,11 @@ export async function storeImageVariants(
   const input = sharp(bytes, { limitInputPixels: 40_000_000 });
   const metadata = await input.metadata();
   const oriented = metadata.autoOrient;
-  for (const [name, width, format] of renditions) {
+  const sizes =
+    options?.gallery && stamped && oriented.width >= 480
+      ? galleryRenditions
+      : renditions;
+  for (const [name, width, format] of sizes) {
     await heartbeat?.();
     const outWidth = Math.min(width, oriented.width);
     const rendition = format + ':' + outWidth;
@@ -138,7 +158,7 @@ export async function storeImageVariants(
       image.composite([markOverlay(outWidth, outHeight)]);
     }
     const { data, info } = await image
-      .toFormat(format, { quality: 80 })
+      .toFormat(format, { quality: name === 'thumb' ? 72 : 80 })
       .toBuffer({ resolveWithObject: true })
       .catch(() => {
         throw new BadRequestException(
@@ -152,7 +172,6 @@ export async function storeImageVariants(
     variants[name] = { key, width: info.width, height: info.height, mime };
     stored.set(rendition, variants[name]);
   }
-  // Only metadata is shared. Keep the old URL contract for feeds and clients.
-  variants.thumb = { ...variants.small! };
+  variants.thumb ??= { ...variants.small! };
   return variants;
 }

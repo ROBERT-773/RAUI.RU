@@ -26,12 +26,11 @@ import {
 import { Database, Sql } from '../database/database';
 import { nearbyPredicate, publicOfferSource } from '../search/nearby';
 import { loadConfig } from '../../config';
-import { join } from 'node:path';
 import {
   RegionCatalogue,
   regionCodeSchema,
   RegionsController,
-  loadRegionDocuments,
+  configuredRegions,
 } from './regions';
 export const addressSchema = z
   .object({
@@ -461,10 +460,7 @@ export class GeoController {
     { provide: Geocoder, useClass: HttpGeocoder },
     {
       provide: RegionCatalogue,
-      useFactory: () =>
-        new RegionCatalogue(
-          loadRegionDocuments(join(__dirname, '../../config/regions')),
-        ),
+      useFactory: configuredRegions,
     },
   ],
   exports: [Geo, RegionCatalogue, Geocoder, TravelAreas],

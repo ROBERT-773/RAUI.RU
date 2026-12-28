@@ -280,16 +280,18 @@ export default function ListingQuality({
           {quota && (
             <details>
               <summary>Ограничения размещения</summary>
-              {quota.applies && quota.remaining === 0 && (
-                <p>
-                  Все места для активных объектов заняты. Чтобы освободить
-                  место,{' '}
-                  <Link href="/account/listings?status=published">
-                    откройте опубликованные объявления
-                  </Link>{' '}
-                  и приостановите одно из них.
-                </p>
-              )}
+              {quota.applies &&
+                quota.remaining === 0 &&
+                quota.monthly?.remaining !== 0 && (
+                  <p>
+                    Все места для активных объектов заняты. Чтобы освободить
+                    место,{' '}
+                    <Link href="/account/listings?status=published">
+                      откройте опубликованные объявления
+                    </Link>{' '}
+                    и приостановите одно из них.
+                  </p>
+                )}
               {quota.applies && quota.monthly?.remaining === 0 && (
                 <p>
                   Месячный лимит исчерпан. Новые размещения будут доступны{' '}
