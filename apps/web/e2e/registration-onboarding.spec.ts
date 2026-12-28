@@ -106,9 +106,9 @@ test('pending owner verifies onboarding boundaries and staff rejection revokes e
       })
       .click();
     expect((await phoneRequest).status()).toBe(201);
-    await expect(profile.getByRole('status')).toContainText(
-      'принятие запроса не подтверждает доставку',
-    );
+    await expect(
+      profile.getByRole('status').filter({ hasText: 'Запрос принят.' }),
+    ).toContainText('принятие запроса не подтверждает доставку');
     // No token or local delivery spool is read: neither contact is verified by this test.
     await login(secondOwner, email);
     await expect(
