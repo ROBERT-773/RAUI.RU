@@ -5139,8 +5139,21 @@ for (const [
     await area.press('Tab');
     await expect(area).toHaveValue(size);
     if (category === 'apartment' || category === 'aparthotel') {
+      // Verify the initial state before opening the optional area fields.
+      if (category === 'aparthotel')
+        await expect(form.locator('details[data-section][open]')).toHaveCount(
+          0,
+        );
       const kitchen = await revealKitchenArea(form);
       await kitchen.fill('9');
+      if (category === 'aparthotel') {
+        await kitchen
+          .locator('xpath=ancestor::details[@open][1]')
+          .locator(':scope > summary')
+          .click(saveTimeout);
+        await expect(kitchen).toBeHidden(saveTimeout);
+        await expect(kitchen).toHaveValue('9');
+      }
     }
 
     const input = (key: string) =>

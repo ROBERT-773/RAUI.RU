@@ -63,6 +63,7 @@ async function run() {
   const publicationOnly = matrix || process.argv.includes('--publication-only');
   const publicationPreflight = process.argv.includes('--publication-preflight');
   const onboardingOnly = process.argv.includes('--onboarding-only');
+  const recoveryControls = process.argv.includes('--recovery-controls-only');
   const staffTotpOnly = process.argv.includes('--staff-totp-only');
   if (
     [
@@ -70,6 +71,7 @@ async function run() {
       publicationPreflight,
       onboardingOnly,
       staffTotpOnly,
+      recoveryControls,
       project,
       loadOnly,
     ].filter(Boolean).length > 1
@@ -82,7 +84,9 @@ async function run() {
         ? ['e2e/registration-onboarding.spec.ts']
         : staffTotpOnly
           ? ['e2e/staff-two-factor.spec.ts']
-          : [];
+          : recoveryControls
+            ? ['e2e/registration-appearance.spec.ts']
+            : [];
   if (
     precreated !== undefined &&
     (!/^raui_test_[a-f0-9]{16}$/.test(precreated) ||
@@ -165,8 +169,15 @@ async function run() {
       resolve(directory, 'product-e2e-private-'),
     );
     env.LOCAL_PRIVATE_DIR = privateDirectory;
-    env.VERIFICATION_GATEWAY_URL = undefined;
-    env.VERIFICATION_GATEWAY_TOKEN = undefined;
+    // Exercise the real link controls without sending a message. Only this
+    // focused fixture advertises the link. No external provider is configured.
+    env.E2E_RECOVERY_LINK = recoveryControls ? 'true' : 'false';
+    env.VERIFICATION_GATEWAY_URL = recoveryControls
+      ? 'https://127.0.0.1:1'
+      : undefined;
+    env.VERIFICATION_GATEWAY_TOKEN = recoveryControls
+      ? randomBytes(32).toString('hex')
+      : undefined;
     env.RESET_SMTP_ENABLED = 'false';
     env.PHONE_OTP_ENABLED = 'false';
     // Resource allocation must settle before cleanup can decide ownership.
@@ -482,6 +493,13 @@ async function run() {
         '--timeout=100000',
       );
     }
+    if (recoveryControls) {
+      env.RAUI_E2E_ALL_PROJECTS = 'true';
+      browserArguments.push(
+        '--grep',
+        'compact public home and password recovery',
+      );
+    }
     if (publicationPreflight)
       browserArguments.push(
         '--project=chromium',
@@ -549,7 +567,7 @@ async function run() {
       if (safeReport) {
         tests = JSON.parse(await readFile(env.RAUI_E2E_RESULTS, 'utf8'));
         if (project) checkProject(project, tests);
-        if (publicationPreflight || staffTotpOnly) {
+        if (publicationPreflight || staffTotpOnly || recoveryControls) {
           const expected = publicationPreflight
             ? ['chromium', 'chromium', 'chromium']
             : projects;
@@ -655,7 +673,9 @@ async function run() {
                 ? 'onboarding-e2e-summary.json'
                 : staffTotpOnly
                   ? 'staff-totp-e2e-summary.json'
-                  : 'phase4d-e2e-summary.json',
+                  : recoveryControls
+                    ? 'recovery-controls-e2e-summary.json'
+                    : 'phase4d-e2e-summary.json',
       ),
       JSON.stringify(
         {

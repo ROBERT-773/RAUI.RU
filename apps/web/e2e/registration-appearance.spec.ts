@@ -183,16 +183,60 @@ test('compact public home and password recovery keep their mobile controls in vi
     await expect(countdown).toBeInViewport();
     await capture(page, 'holiday-320');
   }
+  // The isolated runner declares the expected channels independently of the UI.
+  expect(['true', 'false']).toContain(process.env.E2E_RECOVERY_LINK);
+  const linkAvailable = process.env.E2E_RECOVERY_LINK === 'true';
+  const channels = await page.request.get(
+    '/api/v1/auth/password-reset/capabilities',
+  );
+  expect(channels.status()).toBe(200);
+  expect(await channels.json()).toMatchObject({
+    resetLinkAvailable: linkAvailable,
+    recoverySmsAvailable: false,
+    recoveryEmailAvailable: false,
+  });
+  let submissions = 0;
+  await page.route(/\/api\/v1\/auth\/password-reset(?:[/?]|$)/, (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    submissions++;
+    return route.abort();
+  });
   await page.goto('/account/forgot-password?mode=password');
-  const send = page.getByRole('button', {
-    name: 'Отправить ссылку',
+  const recovery = page.getByRole('region', {
+    name: 'Восстановление пароля',
     exact: true,
   });
-  await expect(send).toBeDisabled();
-  await page.locator('input[name=email]').fill('agent@example.test');
-  await expect(send).toBeEnabled();
-  await expect(send).toHaveCSS('background-color', 'rgb(32, 79, 131)');
+  await expect(recovery).toBeVisible();
+  if (linkAvailable) {
+    const send = recovery.getByRole('button', {
+      name: 'Отправить ссылку',
+      exact: true,
+    });
+    await expect(send).toBeDisabled();
+    const email = recovery.getByRole('textbox', { name: 'Email', exact: true });
+    await expect(email).toHaveAttribute('name', 'email');
+    await expect(email).toBeEmpty();
+    await email.fill('agent@example.test');
+    await expect(send).toBeEnabled();
+    await expect(send).toHaveCSS('background-color', 'rgb(32, 79, 131)');
+    await expect(send).toBeInViewport({ ratio: 1 });
+  } else {
+    await expect(
+      recovery.getByText(
+        'Отправка кодов и писем для восстановления временно недоступна. Попробуйте позже.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(recovery.locator('form, input, button')).toHaveCount(0);
+    const back = recovery.getByRole('link', {
+      name: 'Вернуться ко входу',
+      exact: true,
+    });
+    await expect(back).toHaveAttribute('href', '/account');
+    await expect(back).toBeInViewport({ ratio: 1 });
+  }
   await capture(page, 'password-320');
+  expect(submissions).toBe(0);
 });
 
 test('registration tab fits dark and compact displays', async ({
