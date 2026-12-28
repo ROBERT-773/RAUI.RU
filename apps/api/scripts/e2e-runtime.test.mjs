@@ -7,16 +7,26 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import StatusReporter, {
   projects,
+  lanes,
   verifyProjects,
   permittedSkips,
 } from './e2e-projects.mjs';
 import {
+  fixturePhone,
   trackProcess,
   waitService,
   terminate,
   boundedOperation,
   watchPoolErrors,
 } from './e2e-runtime.mjs';
+test('fixture phones remain distinct and valid across the third digit', () => {
+  const values = Array.from({ length: 256 }, (_, i) => fixturePhone(i + 1));
+  assert.equal(new Set(values).size, values.length);
+  for (const phone of values) assert.match(phone, /^\+79\d{9}$/);
+  for (const invalid of [0, -1, 1.5, 1e9])
+    assert.throws(() => fixturePhone(invalid), RangeError);
+});
+
 const timeout = (milliseconds) =>
   new Promise((resolve) =>
     setTimeout(() => resolve('unbounded'), milliseconds),
@@ -327,27 +337,49 @@ test('Playwright status logs exclude test data, errors, private paths and attach
 test('E2E gate requires all 410 distinct project results on one revision', (t) => {
   t.mock.method(console, 'log', () => {});
   const sha = 'a'.repeat(40);
-  const summary = (project) => ({
-    sha,
-    project,
-    stage: 'browser-regression',
-    status: 'passed',
-    cleanup: 'passed',
-    tests: Array.from({ length: 82 }, (_, i) => ({
+  const summary = (lane) => {
+    const { project, count } = lanes.find((entry) => entry.name === lane);
+    return {
+      sha,
+      lane,
       project,
-      id: 'a'.repeat(20) + '-' + i.toString(16).padStart(20, '0'),
-      file: 'product.spec.ts',
+      stage: 'browser-regression',
       status: 'passed',
-    })),
-  });
+      cleanup: 'passed',
+      tests: Array.from({ length: count }, (_, i) => ({
+        project,
+        id:
+          'a'.repeat(20) +
+          '-' +
+          (i + (count === 17 ? 65 : 0)).toString(16).padStart(20, '0'),
+        file: 'product.spec.ts',
+        status: 'passed',
+      })),
+    };
+  };
   const seen = [];
   verifyProjects(sha, (project) => {
     seen.push(project);
     return summary(project);
   });
-  assert.equal(new Set(seen).size, 5);
+  assert.equal(new Set(seen).size, 7);
+  assert.equal(
+    lanes.reduce((sum, l) => sum + l.count, 0),
+    410,
+  );
+  assert.throws(
+    () =>
+      verifyProjects(sha, (lane) => {
+        const data = summary(lane);
+        if (lane === 'webkit-publications')
+          data.tests[0].id = summary('webkit-main').tests[0].id;
+        return data;
+      }),
+    /duplicate/,
+  );
   for (const change of [
     (s) => (s.sha = 'b'.repeat(40)),
+    (s) => (s.lane = 'wrong'),
     (s) => (s.cleanup = 'failed'),
     (s) => (s.status = 'failed'),
     (s) => s.tests.pop(),
@@ -419,7 +451,7 @@ test('CI collects each complete project and gates both release artifacts', () =>
   assert.equal(browsers.strategy['fail-fast'], false);
   assert.deepEqual(
     browsers.strategy.matrix.include.map((row) => row.project).sort(),
-    [...projects].sort(),
+    lanes.map(({ name }) => name).sort(),
   );
   assert.ok(
     browsers.steps.some((step) =>

@@ -19,8 +19,10 @@ jobs:
         include:
           - { project: chromium, browser: chromium }
           - { project: firefox, browser: firefox }
-          - { project: webkit, browser: webkit }
-          - { project: ios-webkit, browser: webkit }
+          - { project: webkit-main, browser: webkit }
+          - { project: webkit-publications, browser: webkit }
+          - { project: ios-webkit-main, browser: webkit }
+          - { project: ios-webkit-publications, browser: webkit }
           - { project: android-chromium, browser: chromium }
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +38,7 @@ jobs:
       - run: pnpm build
       - run: cp .env.example .env && pnpm infra:up
       - run: pnpm --filter @raui/web exec playwright install --with-deps ${{ matrix.browser }}
-      - name: Run complete browser project
+      - name: Run browser tests
         run: RAUI_E2E_SHA="$(git rev-parse HEAD)" pnpm --filter @raui/api test:e2e --project=${{ matrix.project }}
         env:
           PGOPTIONS: -c log_min_duration_statement=100
@@ -214,14 +216,23 @@ jobs:
       - name: Diagnostics
         if: failure()
         run: |
-          cat .cache/phase4d-e2e-summary.json 2>/dev/null || true
+          for report in .cache/{publication-preflight,phase4d,recovery-controls,staff-totp}-e2e-summary.json; do
+            if [ -f "$report" ]; then
+              echo "$report"
+              cat "$report"
+            fi
+          done
           docker compose --env-file .env.example -f infra/compose.yaml logs --no-color postgres | node scripts/sql-load-diagnostics.mjs
       - name: Safe E2E failure summary
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: raui-e2e-failure-summary
-          path: .cache/phase4d-e2e-summary.json
+          path: |
+            .cache/phase4d-e2e-summary.json
+            .cache/publication-preflight-e2e-summary.json
+            .cache/recovery-controls-e2e-summary.json
+            .cache/staff-totp-e2e-summary.json
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

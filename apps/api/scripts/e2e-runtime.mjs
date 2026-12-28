@@ -1,3 +1,10 @@
+// Preserve the exact phone length even when a full fixture exceeds 99 users.
+export function fixturePhone(index) {
+  if (!Number.isSafeInteger(index) || index < 1 || index > 999999999)
+    throw new RangeError('Out of fixture phone numbers');
+  return '+79' + String(index).padStart(9, '0');
+}
+
 const timedOut = Symbol('timeout');
 async function bounded(promise, milliseconds) {
   let timer;

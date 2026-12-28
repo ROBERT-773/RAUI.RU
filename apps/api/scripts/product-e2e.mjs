@@ -13,6 +13,7 @@ import {
   stat,
 } from 'node:fs/promises';
 import {
+  fixturePhone,
   trackProcess,
   waitService,
   terminate,
@@ -21,7 +22,7 @@ import {
   summarizeLoadSpans,
 } from './e2e-runtime.mjs';
 import { resolve } from 'node:path';
-import { projects, checkProject } from './e2e-projects.mjs';
+import { projects, lanes, checkProject } from './e2e-projects.mjs';
 let stage = 'initialization';
 async function run() {
   const source = new URL(process.env.DATABASE_URL ?? '');
@@ -50,11 +51,14 @@ async function run() {
   const selections = process.argv
     .slice(2)
     .filter((arg) => arg.startsWith('--project'));
-  const project = selections[0]?.slice('--project='.length);
+  const lane = selections[0]?.slice('--project='.length);
+  const selection = lanes.find(({ name }) => name === lane);
+  // Local runs can also execute a complete, unsplit WebKit project.
+  const project = selection?.project ?? lane;
   const loadOnly = process.argv.includes('--load-only');
   if (
     selections.length &&
-    (selections[0] !== '--project=' + project ||
+    (selections[0] !== '--project=' + lane ||
       !projects.includes(project) ||
       selections.length !== 1)
   )
@@ -133,7 +137,7 @@ async function run() {
   process.env.OPENSEARCH_ALIAS = env.OPENSEARCH_ALIAS;
   const index = new SearchIndex(),
     children = [];
-  const directory = resolve('../../.cache', project ? 'e2e/' + project : '.');
+  const directory = resolve('../../.cache', lane ? 'e2e/' + lane : '.');
   const sha = process.env.RAUI_E2E_SHA;
   if (sha !== undefined && !/^[a-f0-9]{40}$/.test(sha))
     throw new Error('Invalid source revision');
@@ -266,7 +270,7 @@ async function run() {
       await monitor.run(async () => {
         const phone =
           verified && ['owner', 'agent', 'agency'].includes(role)
-            ? '+790000000' + String(fixturePhoneNumber++).padStart(2, '0')
+            ? fixturePhone(fixturePhoneNumber++)
             : null;
         await pool.query(
           'INSERT INTO users(id,email,password_hash,display_name,role,email_verified_at,phone_verified_at,phone) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN now() END,CASE WHEN $6 THEN now() END,$7)',
@@ -446,6 +450,7 @@ async function run() {
       browserArguments.push(
         '--project=' + project,
         '--forbid-only',
+        ...(selection?.args ?? []),
         '--output=' + resolve(directory, 'playwright-results'),
       );
     }
@@ -566,7 +571,7 @@ async function run() {
       failed = failed || process.exitCode !== 0;
       if (safeReport) {
         tests = JSON.parse(await readFile(env.RAUI_E2E_RESULTS, 'utf8'));
-        if (project) checkProject(project, tests);
+        if (project) checkProject(project, tests, selection?.count);
         if (publicationPreflight || staffTotpOnly || recoveryControls) {
           const expected = publicationPreflight
             ? ['chromium', 'chromium', 'chromium']
@@ -663,8 +668,8 @@ async function run() {
     await writeFile(
       resolve(
         directory,
-        project
-          ? project + '.json'
+        lane
+          ? lane + '.json'
           : publicationOnly
             ? 'publication-e2e-summary.json'
             : publicationPreflight
@@ -682,6 +687,7 @@ async function run() {
           version: 1,
           sha,
           project,
+          lane,
           tests,
           stage,
           status: failed || cleanupFailed ? 'failed' : 'passed',

@@ -10,6 +10,32 @@ export const projects = [
   'android-chromium',
 ];
 
+// Partition only the two WebKit projects. The two grep options are complements.
+// Count and validate the union again before accepting the CI artifacts.
+const publications =
+  'owner-publication[.]spec[.]ts publishes .+ for .+ and a guest finds it$';
+export function lanesFor(project) {
+  if (!projects.includes(project))
+    throw new Error('Unknown Playwright project');
+  if (!['webkit', 'ios-webkit'].includes(project))
+    return [{ name: project, project, count: 82, args: [] }];
+  return [
+    {
+      name: project + '-main',
+      project,
+      count: 65,
+      args: ['--grep-invert', publications],
+    },
+    {
+      name: project + '-publications',
+      project,
+      count: 17,
+      args: ['--grep', publications],
+    },
+  ];
+}
+export const lanes = projects.flatMap(lanesFor);
+
 // Keep CI receipts safe even when a new test title contains fixture data.
 function skipId(file, title) {
   return createHash('sha256')
@@ -118,12 +144,12 @@ export default class StatusReporter {
   }
 }
 
-export function checkProject(project, tests) {
+export function checkProject(project, tests, expected = 82) {
   const skips = permittedSkips(project);
   if (
     !projects.includes(project) ||
-    tests.length !== 82 ||
-    new Set(tests.map((t) => t.id)).size !== 82
+    tests.length !== expected ||
+    new Set(tests.map((t) => t.id)).size !== expected
   )
     throw new Error('Incomplete or duplicate E2E inventory');
   for (const test of tests) {
@@ -146,26 +172,23 @@ export function checkProject(project, tests) {
 export function verifyProjects(sha, read) {
   if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Missing source revision');
   for (const project of projects) {
-    const summary = read(project);
-    if (
-      summary.sha !== sha ||
-      summary.project !== project ||
-      summary.status !== 'passed' ||
-      summary.cleanup !== 'passed' ||
-      summary.stage !== 'browser-regression'
-    )
-      throw new Error(
-        'Missing successful E2E project on this revision: ' + project,
-      );
-    checkProject(project, summary.tests);
-    const passed = summary.tests.filter((t) => t.status === 'passed').length;
-    console.log(
-      project,
-      passed,
-      'passed,',
-      summary.tests.length - passed,
-      'skipped',
-    );
+    const tests = lanesFor(project).flatMap(({ name, count }) => {
+      const summary = read(name);
+      if (
+        summary.sha !== sha ||
+        summary.project !== project ||
+        summary.lane !== name ||
+        summary.status !== 'passed' ||
+        summary.cleanup !== 'passed' ||
+        summary.stage !== 'browser-regression'
+      )
+        throw new Error('Missing successful E2E run on this revision: ' + name);
+      checkProject(project, summary.tests, count);
+      return summary.tests;
+    });
+    checkProject(project, tests);
+    const passed = tests.filter((t) => t.status === 'passed').length;
+    console.log(project, passed, 'passed,', tests.length - passed, 'skipped');
   }
   console.log('Verified 410 Playwright results on', sha);
 }
