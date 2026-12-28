@@ -244,7 +244,8 @@ test('owner and moderation proxy exposes only selected methods and preserves ide
     });
   });
   vi.stubGlobal('fetch', fetcher);
-  const { GET, PATCH, POST } = await import('../app/api/[...path]/route');
+  const { GET, PATCH, POST, DELETE } =
+    await import('../app/api/[...path]/route');
   const id = '11111111-1111-4111-8111-111111111111';
   for (const path of [
     ['v1', 'properties'],
@@ -328,6 +329,65 @@ test('owner and moderation proxy exposes only selected methods and preserves ide
       )
     ).status,
   ).toBe(404);
+
+  const profile = 'v1/search/professional-profile';
+  const quota = 'v1/account/publication-quota';
+  const agency = profile + '/agency/' + id;
+  const handlers = { GET, POST, PATCH, DELETE };
+  const cases: [string, string[]][] = [
+    ['v1/regions', ['GET']],
+    [quota, ['GET']],
+    [profile, ['GET', 'PATCH']],
+    [agency, ['GET', 'PATCH']],
+    ['v1/properties', ['POST']],
+    ['v1/properties/' + id, ['GET', 'PATCH']],
+    ['v1/organizations', ['GET', 'POST']],
+    ['v1/search', ['POST']],
+    ['v1/search/map', ['POST']],
+    ['v1/search/selection', ['POST']],
+    ['v1/search/sitemap', ['GET']],
+    ['v1/search/sitemap/partitions', ['GET']],
+    ['v1/regions/extra', []],
+    [quota + '/extra', []],
+    [profile + '/agency', []],
+    [profile + '/agency/invalid', []],
+    [profile + '/other/' + id, []],
+    [agency + '/extra', []],
+    ['v1/properties/' + id + '/extra', []],
+  ];
+  for (const [route, methods] of cases) {
+    for (const [method, handler] of Object.entries(handlers)) {
+      fetcher.mockClear();
+      const response = await handler(
+        new NextRequest('https://staging.raui.ru/api/' + route, {
+          method,
+          headers: {
+            origin: 'https://staging.raui.ru',
+            cookie: 'session=fixture',
+            'x-csrf-token': 'fixture-csrf',
+            'idempotency-key': 'stable-key',
+          },
+          ...(method === 'GET' ? {} : { body: '{}' }),
+        }),
+        { params: Promise.resolve({ path: route.split('/') }) },
+      );
+      if (!methods.includes(method)) {
+        expect(response.status, method + ' ' + route).toBe(404);
+        expect(fetcher).not.toHaveBeenCalled();
+        continue;
+      }
+      expect(response.status, method + ' ' + route).toBe(200);
+      expect(response.headers.get('cache-control')).toContain('no-store');
+      expect(fetcher).toHaveBeenCalledOnce();
+      const [url, init] = fetcher.mock.calls[0]!;
+      expect(url).toBe('http://127.0.0.1:3001/' + route);
+      expect((init as RequestInit).method).toBe(method);
+      const headers = new Headers((init as RequestInit).headers);
+      expect(headers.get('cookie')).toBe('session=fixture');
+      expect(headers.get('x-csrf-token')).toBe('fixture-csrf');
+      expect(headers.get('idempotency-key')).toBe('stable-key');
+    }
+  }
 });
 
 test('registration approval proxy admits only queue, detail and idempotent decision', async () => {

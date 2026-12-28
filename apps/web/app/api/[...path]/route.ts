@@ -40,6 +40,35 @@ async function proxy(
       (path.length === 3 &&
         isUuid(path[2]) &&
         ['GET', 'PATCH'].includes(request.method)));
+  const regionsRoute =
+    path[1] === 'regions' && path.length === 2 && request.method === 'GET';
+  const accountRoute =
+    path[1] === 'account' &&
+    ((path[2] === 'publication-quota' &&
+      path.length === 3 &&
+      request.method === 'GET') ||
+      [
+        'collections',
+        'saved-searches',
+        'inquiries',
+        'threads',
+        'notifications',
+        'preferences',
+        'listing-subscriptions',
+      ].includes(path[2] ?? ''));
+  const searchRoute =
+    path[1] === 'search' &&
+    ((request.method === 'POST' &&
+      (path.length === 2 ||
+        (path.length === 3 && ['map', 'selection'].includes(path[2] ?? '')))) ||
+      (request.method === 'GET' &&
+        path[2] === 'sitemap' &&
+        (path.length === 3 ||
+          (path.length === 4 && path[3] === 'partitions'))) ||
+      (path[2] === 'professional-profile' &&
+        ['GET', 'PATCH'].includes(request.method) &&
+        (path.length === 3 ||
+          (path.length === 5 && path[3] === 'agency' && isUuid(path[4])))));
   const moderationRoute =
     path[1] === 'admin' &&
     path[2] === 'moderation' &&
@@ -77,20 +106,15 @@ async function proxy(
     path[0] !== 'v1' ||
     (!staffPermissionsRoute &&
       !registrationRoute &&
+      !regionsRoute &&
+      !accountRoute &&
+      !searchRoute &&
       !propertyRoute &&
       !ownOrganizationsRoute &&
       !moderationRoute &&
-      ![
-        'auth',
-        'search',
-        'listings',
-        'account',
-        'media',
-        'geo',
-        'regions',
-        'catalog',
-        'categories',
-      ].includes(path[1] ?? '')) ||
+      !['auth', 'listings', 'media', 'geo', 'catalog', 'categories'].includes(
+        path[1] ?? '',
+      )) ||
     path.some((s) => !/^[a-zA-Z0-9_-]+$/.test(s))
   )
     return NextResponse.json({ message: 'Not found' }, { status: 404 });

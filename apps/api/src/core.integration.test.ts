@@ -176,7 +176,7 @@ test('Phase 2 PostgreSQL/PostGIS and HTTP acceptance', async (t) => {
         assert.equal(
           (await pool.query('SELECT count(*) FROM schema_migrations')).rows[0]
             .count,
-          '12',
+          '15',
         );
         const directory = resolve(
           process.env.LOCAL_PRIVATE_DIR!,
@@ -1351,6 +1351,7 @@ get /v1/categories
 get /v1/categories/{code}/attributes
 get /v1/listings/{id}/public
 get /v1/media/{id}/{variant}
+get /v1/regions
 get /v1/search/sitemap
 get /v1/search/sitemap/partitions
 post /v1/search
@@ -1455,7 +1456,16 @@ patch /v1/commerce/promotions/{code}/{version}`.split('\n'),
           }
         }
       }
-      for (const id of new Set([...anonymous, ...partner, ...keys]))
+      for (const id of new Set([
+        ...anonymous,
+        ...partner,
+        ...keys,
+        'get /v1/account/publication-quota',
+        'get /v1/search/professional-profile',
+        'patch /v1/search/professional-profile',
+        'get /v1/search/professional-profile/agency/{id}',
+        'patch /v1/search/professional-profile/agency/{id}',
+      ]))
         assert.ok(seen.has(id), `Missing operation ${id}`);
       const geo = await fetch(`${base}/v1/geo/layers`, {
         method: 'POST',
