@@ -345,6 +345,7 @@ function Workspace({ children }: { children: ReactNode }) {
   const [query, search] = useState('');
   const focus = useRef<HTMLElement | null>(null),
     generation = useRef(0),
+    pendingNotice = useRef(''),
     last = useRef('');
   const hide = useCallback(() => {
     setPanel(undefined);
@@ -354,6 +355,7 @@ function Workspace({ children }: { children: ReactNode }) {
     hide();
     setFilter(initialFilter);
     setTarget('');
+    pendingNotice.current = '';
     setNotice('');
   }, [hide]);
   const restricted = useCallback(() => {
@@ -364,6 +366,9 @@ function Workspace({ children }: { children: ReactNode }) {
   }, [clear]);
   const refresh = useCallback(
     async (note = '') => {
+      // A focus event or poll can supersede this request. Deliver its notice
+      // with the newest successful snapshot of the same staff session.
+      if (note) pendingNotice.current = note;
       const n = ++generation.current;
       try {
         const next = await loadDesk();
@@ -379,7 +384,10 @@ function Workspace({ children }: { children: ReactNode }) {
         }
         setFail('');
         setData(next);
-        if (note) setNotice(note);
+        if (pendingNotice.current) {
+          setNotice(pendingNotice.current);
+          pendingNotice.current = '';
+        }
       } catch (error) {
         if (n !== generation.current) return;
         if (error instanceof ApiError && [401, 403].includes(error.status))
@@ -395,7 +403,10 @@ function Workspace({ children }: { children: ReactNode }) {
   );
   const open: Open = useCallback((panel, id = '') => {
     focus.current = document.activeElement as HTMLElement;
-    if (panel === 'report') setNotice('');
+    if (panel === 'report') {
+      pendingNotice.current = '';
+      setNotice('');
+    }
     setPanel({ panel, id });
   }, []);
   useEffect(() => {
