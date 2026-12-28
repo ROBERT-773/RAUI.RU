@@ -21,6 +21,7 @@ import {
   summarizeLoadSpans,
 } from './e2e-runtime.mjs';
 import { resolve } from 'node:path';
+import { projects, checkProject } from './e2e-projects.mjs';
 let stage = 'initialization';
 async function run() {
   const source = new URL(process.env.DATABASE_URL ?? '');
@@ -46,6 +47,18 @@ async function run() {
   let failed = false;
   let cleanupFailed = false;
   const precreated = process.env.RAUI_E2E_PRECREATED_DATABASE;
+  const selections = process.argv
+    .slice(2)
+    .filter((arg) => arg.startsWith('--project'));
+  const project = selections[0]?.slice('--project='.length);
+  const loadOnly = process.argv.includes('--load-only');
+  if (
+    selections.length &&
+    (selections[0] !== '--project=' + project ||
+      !projects.includes(project) ||
+      selections.length !== 1)
+  )
+    throw new Error('Unknown or duplicate browser project');
   const matrix = process.argv.includes('--publication-matrix');
   const publicationOnly = matrix || process.argv.includes('--publication-only');
   const publicationPreflight = process.argv.includes('--publication-preflight');
@@ -57,6 +70,8 @@ async function run() {
       publicationPreflight,
       onboardingOnly,
       staffTotpOnly,
+      project,
+      loadOnly,
     ].filter(Boolean).length > 1
   )
     throw new Error('Select one focused E2E scenario');
@@ -91,16 +106,20 @@ async function run() {
   const monitor = watchPoolErrors([admin, pool], () => {
     failed = true;
   });
+  // A single checkout can run the five isolated projects concurrently.
+  const webPort = 3100 + (projects.indexOf(project) + 1) * 2;
+  const webOrigin = 'http://127.0.0.1:' + webPort;
+  const apiOrigin = 'http://127.0.0.1:' + (webPort + 1);
   const env = {
     ...process.env,
     NODE_ENV: 'test',
     DATABASE_URL: source.toString(),
     OPENSEARCH_ALIAS: name.replaceAll('_', '-'),
-    API_PORT: '3101',
-    WEB_ORIGIN: 'http://127.0.0.1:3100',
-    API_INTERNAL_URL: 'http://127.0.0.1:3101',
-    SITE_URL: 'http://127.0.0.1:3100',
-    E2E_BASE_URL: 'http://127.0.0.1:3100',
+    API_PORT: String(webPort + 1),
+    WEB_ORIGIN: webOrigin,
+    API_INTERNAL_URL: apiOrigin,
+    SITE_URL: webOrigin,
+    E2E_BASE_URL: webOrigin,
     E2E_STAFF_TOTP: staffTotpOnly ? 'true' : 'false',
     STAFF_TOTP_REQUIRED: staffTotpOnly ? 'true' : 'false',
     STAFF_TOTP_ENCRYPTION_KEY: staffTotpOnly
@@ -110,7 +129,11 @@ async function run() {
   process.env.OPENSEARCH_ALIAS = env.OPENSEARCH_ALIAS;
   const index = new SearchIndex(),
     children = [];
-  const directory = resolve('../../.cache');
+  const directory = resolve('../../.cache', project ? 'e2e/' + project : '.');
+  const sha = process.env.RAUI_E2E_SHA;
+  if (sha !== undefined && !/^[a-f0-9]{40}$/.test(sha))
+    throw new Error('Invalid source revision');
+  let tests;
   stage = 'fixtures';
   let databaseCreated = false;
   let privateDirectory;
@@ -314,7 +337,7 @@ async function run() {
         'node_modules/next/dist/bin/next',
         'start',
         '--port',
-        '3100',
+        String(webPort),
         '--hostname',
         '127.0.0.1',
       ],
@@ -322,16 +345,13 @@ async function run() {
       'e2e-web',
     );
     stage = 'service-readiness';
-    for (const url of [
-      'http://127.0.0.1:3101/health',
-      'http://127.0.0.1:3100/health',
-    ]) {
+    for (const url of [apiOrigin + '/health', webOrigin + '/health']) {
       await monitor.run(() => waitService(url, children));
     }
     if (!focusedSpecs.length) {
       stage = 'fixture-regional-search';
       await monitor.run(async () => {
-        const response = await fetch('http://127.0.0.1:3101/v1/search', {
+        const response = await fetch(apiOrigin + '/v1/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -351,9 +371,11 @@ async function run() {
         )
           throw new Error('Seeded Moscow listings are missing from search');
       });
+    }
+    if (!focusedSpecs.length && !project) {
       stage = 'load-authentication';
       const authentication = await monitor.run(async () => {
-        const response = await fetch('http://127.0.0.1:3101/v1/auth/login', {
+        const response = await fetch(apiOrigin + '/v1/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -369,14 +391,11 @@ async function run() {
         const login = await readLoadJson(response);
         if (login.user?.id !== buyer || typeof login.sessionToken !== 'string')
           throw new Error('Load fixture identity failed');
-        const sessionsResponse = await fetch(
-          'http://127.0.0.1:3101/v1/auth/sessions',
-          {
-            headers: { Authorization: 'Bearer ' + login.sessionToken },
-            signal: AbortSignal.timeout(5000),
-            redirect: 'error',
-          },
-        );
+        const sessionsResponse = await fetch(apiOrigin + '/v1/auth/sessions', {
+          headers: { Authorization: 'Bearer ' + login.sessionToken },
+          signal: AbortSignal.timeout(5000),
+          redirect: 'error',
+        });
         if (sessionsResponse.status !== 200)
           throw new Error('Load fixture session failed');
         const sessions = await readLoadJson(sessionsResponse);
@@ -394,7 +413,7 @@ async function run() {
       try {
         await monitor.run(() =>
           measureLoad(
-            'http://127.0.0.1:3101',
+            apiOrigin,
             rows[0].id,
             resolve(directory, 'phase4d-load.json'),
             authentication,
@@ -405,12 +424,20 @@ async function run() {
         clients.close();
       }
     }
-    stage = 'browser-regression';
+    if (!loadOnly) stage = 'browser-regression';
     const browserArguments = [
       'node_modules/@playwright/test/cli.js',
       'test',
       ...focusedSpecs,
     ];
+    if (project) {
+      env.RAUI_E2E_ALL_PROJECTS = 'true';
+      browserArguments.push(
+        '--project=' + project,
+        '--forbid-only',
+        '--output=' + resolve(directory, 'playwright-results'),
+      );
+    }
     if (matrix) {
       env.RAUI_E2E_MATRIX = '1';
       const size = process.argv
@@ -503,18 +530,45 @@ async function run() {
         'publication-e2e-reporter-' + name + '.json',
       );
     }
-    const child = spawn(process.execPath, browserArguments, {
-      cwd: resolve('../web'),
-      env: { ...env, RAUI_E2E_FIXTURE_PASSWORD: fixturePassword },
-      stdio: 'inherit',
-    });
-    const browser = trackProcess(child, 'browser');
-    children.push(browser);
-    const result = await monitor.run(() => browser.completion);
-    process.exitCode = result.code ?? 1;
-    failed = failed || process.exitCode !== 0;
+    if (!loadOnly) {
+      const safeReport = project || process.env.GITHUB_ACTIONS === 'true';
+      if (safeReport) {
+        env.RAUI_E2E_RESULTS = resolve(privateDirectory, 'statuses.json');
+        browserArguments.push('--reporter=../api/scripts/e2e-projects.mjs');
+      }
+      const child = spawn(process.execPath, browserArguments, {
+        cwd: resolve('../web'),
+        env: { ...env, RAUI_E2E_FIXTURE_PASSWORD: fixturePassword },
+        stdio: 'inherit',
+      });
+      const browser = trackProcess(child, 'browser');
+      children.push(browser);
+      const result = await monitor.run(() => browser.completion);
+      process.exitCode = result.code ?? 1;
+      failed = failed || process.exitCode !== 0;
+      if (safeReport) {
+        tests = JSON.parse(await readFile(env.RAUI_E2E_RESULTS, 'utf8'));
+        if (project) checkProject(project, tests);
+        if (publicationPreflight || staffTotpOnly) {
+          const expected = publicationPreflight
+            ? ['chromium', 'chromium', 'chromium']
+            : projects;
+          if (
+            tests.length !== expected.length ||
+            tests.some((t) => t.status !== 'passed') ||
+            tests
+              .map((t) => t.project)
+              .sort()
+              .join() !== [...expected].sort().join()
+          )
+            throw new Error('Incomplete browser acceptance');
+        }
+      }
+    }
     if (
-      children.slice(0, -1).some((record) => record.outcome || record.logFailed)
+      children
+        .filter((record) => record.label !== 'browser')
+        .some((record) => record.outcome || record.logFailed)
     )
       failed = true;
   } catch (error) {
@@ -591,19 +645,24 @@ async function run() {
     await writeFile(
       resolve(
         directory,
-        publicationOnly
-          ? 'publication-e2e-summary.json'
-          : publicationPreflight
-            ? 'publication-preflight-e2e-summary.json'
-            : onboardingOnly
-              ? 'onboarding-e2e-summary.json'
-              : staffTotpOnly
-                ? 'staff-totp-e2e-summary.json'
-                : 'phase4d-e2e-summary.json',
+        project
+          ? project + '.json'
+          : publicationOnly
+            ? 'publication-e2e-summary.json'
+            : publicationPreflight
+              ? 'publication-preflight-e2e-summary.json'
+              : onboardingOnly
+                ? 'onboarding-e2e-summary.json'
+                : staffTotpOnly
+                  ? 'staff-totp-e2e-summary.json'
+                  : 'phase4d-e2e-summary.json',
       ),
       JSON.stringify(
         {
           version: 1,
+          sha,
+          project,
+          tests,
           stage,
           status: failed || cleanupFailed ? 'failed' : 'passed',
           cleanup: cleanupFailed ? 'failed' : 'passed',

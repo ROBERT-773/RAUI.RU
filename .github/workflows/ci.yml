@@ -9,8 +9,54 @@ concurrency:
   group: raui-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  browsers:
+    name: Playwright (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { project: chromium, browser: chromium }
+          - { project: firefox, browser: firefox }
+          - { project: webkit, browser: webkit }
+          - { project: ios-webkit, browser: webkit }
+          - { project: android-chromium, browser: chromium }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: cp .env.example .env && pnpm infra:up
+      - run: pnpm --filter @raui/web exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Run complete browser project
+        run: RAUI_E2E_SHA="$(git rev-parse HEAD)" pnpm --filter @raui/api test:e2e --project=${{ matrix.project }}
+        env:
+          PGOPTIONS: -c log_min_duration_statement=100
+      - name: Preserve safe project statuses
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raui-e2e-project-${{ matrix.project }}
+          path: .cache/e2e/${{ matrix.project }}/${{ matrix.project }}.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+          overwrite: true
+      - name: Stop local services
+        if: always()
+        run: docker compose --env-file .env -f infra/compose.yaml down || true
   checks:
     name: RAUI CI
+    needs: browsers
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -54,7 +100,7 @@ jobs:
       - run: pnpm --filter @raui/web exec playwright install --with-deps chromium firefox webkit
       - name: Publication editor browser preflight
         run: pnpm --filter @raui/api test:e2e --publication-preflight
-      - run: pnpm test:e2e
+      - run: pnpm --filter @raui/api test:e2e --load-only
         env:
           PGOPTIONS: -c log_min_duration_statement=100
       - name: Staff two-factor browser acceptance
@@ -81,6 +127,19 @@ jobs:
           pnpm worker:trust --once
           pnpm search:reconcile
           pnpm smoke:search
+      - name: Collect browser statuses
+        uses: actions/download-artifact@v4
+        with:
+          pattern: raui-e2e-project-*
+          path: .cache/e2e/received
+          merge-multiple: true
+      - name: Require all browser projects before packaging
+        env:
+          BROWSER_RESULT: ${{ needs.browsers.result }}
+          RAUI_E2E_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          test "$BROWSER_RESULT" = success
+          node apps/api/scripts/e2e-projects.mjs
       - name: Prepare accepted local runtime image
         run: |
           set -o pipefail

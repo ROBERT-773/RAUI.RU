@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import StatusReporter, {
+  projects,
+  verifyProjects,
+  permittedSkips,
+} from './e2e-projects.mjs';
 import {
   trackProcess,
   waitService,
@@ -288,4 +295,148 @@ test('media worker is tracked with the same bounded cleanup contract as other se
     () => trackProcess(child, 'arbitrary'),
     /Invalid service label/,
   );
+});
+
+test('Playwright status logs exclude test data, errors, private paths and attachments', (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const reporter = new StatusReporter();
+  const marker = 'PRIVATE_FIXTURE';
+  reporter.onTestEnd(
+    {
+      id: 'a'.repeat(20) + '-' + 'b'.repeat(20),
+      parent: { project: () => ({ name: 'chromium' }) },
+      location: { file: marker + '/product.spec.ts', line: 42 },
+      title: marker,
+    },
+    {
+      status: 'timedOut',
+      duration: 30000,
+      startTime: new Date(0),
+      error: { message: marker },
+      attachments: [{ path: marker }],
+      stdout: [marker],
+    },
+  );
+  const output = JSON.stringify([log.mock.calls[0].arguments, reporter.tests]);
+  assert.match(output, /product\.spec\.ts:42/);
+  assert.match(output, /1970-01-01T00:00:00.000Z/);
+  assert.match(output, /timedOut/);
+  assert.ok(!output.includes(marker));
+});
+
+test('E2E gate requires all 410 distinct project results on one revision', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const sha = 'a'.repeat(40);
+  const summary = (project) => ({
+    sha,
+    project,
+    stage: 'browser-regression',
+    status: 'passed',
+    cleanup: 'passed',
+    tests: Array.from({ length: 82 }, (_, i) => ({
+      project,
+      id: 'a'.repeat(20) + '-' + i.toString(16).padStart(20, '0'),
+      file: 'product.spec.ts',
+      status: 'passed',
+    })),
+  });
+  const seen = [];
+  verifyProjects(sha, (project) => {
+    seen.push(project);
+    return summary(project);
+  });
+  assert.equal(new Set(seen).size, 5);
+  for (const change of [
+    (s) => (s.sha = 'b'.repeat(40)),
+    (s) => (s.cleanup = 'failed'),
+    (s) => (s.status = 'failed'),
+    (s) => s.tests.pop(),
+    (s) => (s.tests[1] = s.tests[0]),
+    (s) => (s.tests[0].project = 'unknown'),
+    (s) => (s.tests[0].status = 'failed'),
+    (s) => (s.tests[0].status = 'timedOut'),
+    (s) => (s.tests[0].status = 'interrupted'),
+    (s) => (s.tests[0].status = 'skipped'),
+  ])
+    assert.throws(() =>
+      verifyProjects(sha, (project) => {
+        const data = summary(project);
+        change(data);
+        return data;
+      }),
+    );
+});
+
+test('Only the original skip predicates survive a move inside the same spec', (t) => {
+  t.mock.method(console, 'log', () => {});
+  assert.deepEqual(
+    projects.map((project) => permittedSkips(project).size),
+    [13, 14, 14, 15, 13],
+  );
+  const skipped = (project, file, title) => {
+    const reporter = new StatusReporter();
+    reporter.onTestEnd(
+      {
+        id: 'a'.repeat(20) + '-' + 'b'.repeat(20),
+        title,
+        location: { file, line: 200 },
+        parent: { project: () => ({ name: project }) },
+      },
+      { status: 'skipped', duration: 0, startTime: new Date(0) },
+    );
+    return permittedSkips(project).has(reporter.tests[0].skipId);
+  };
+  const touch = 'closing a freehand stroke applies the area directly';
+  const promotion = 'owner spends promotion credits on a published listing';
+  assert.equal(skipped('ios-webkit', 'map-area.spec.ts', touch), true);
+  assert.equal(skipped('webkit', 'map-area.spec.ts', touch), false);
+  assert.equal(
+    skipped('ios-webkit', 'map-area.spec.ts', 'another test'),
+    false,
+  );
+  assert.equal(
+    skipped('firefox', 'owner-publication.spec.ts', promotion),
+    true,
+  );
+  assert.equal(
+    skipped('chromium', 'owner-publication.spec.ts', promotion),
+    false,
+  );
+  assert.equal(
+    skipped('firefox', 'owner-publication.spec.ts', 'another test'),
+    false,
+  );
+});
+
+test('CI collects each complete project and gates both release artifacts', () => {
+  const workflow = parse(
+    readFileSync(
+      new URL('../../../.github/workflows/ci.yml', import.meta.url),
+      'utf8',
+    ),
+  );
+  const { browsers, checks } = workflow.jobs;
+  assert.equal(browsers.strategy['fail-fast'], false);
+  assert.deepEqual(
+    browsers.strategy.matrix.include.map((row) => row.project).sort(),
+    [...projects].sort(),
+  );
+  assert.ok(
+    browsers.steps.some((step) =>
+      step.run?.includes('--project=${{ matrix.project }}'),
+    ),
+  );
+  assert.equal(checks.needs, 'browsers');
+  const gate = checks.steps.findIndex((step) =>
+    step.run?.includes('node apps/api/scripts/e2e-projects.mjs'),
+  );
+  const publish = checks.steps.findIndex((step) =>
+    step.uses?.startsWith('actions/upload-artifact@'),
+  );
+  assert.ok(gate > 0 && gate < publish);
+  assert.equal(
+    checks.steps[gate].env.BROWSER_RESULT,
+    '${{ needs.browsers.result }}',
+  );
+  assert.equal(workflow.jobs['production-artifact'].needs, 'checks');
 });
