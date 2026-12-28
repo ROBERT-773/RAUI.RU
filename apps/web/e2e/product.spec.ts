@@ -74,7 +74,12 @@ async function openDisclosure(page: Page, name: string) {
   return summary.locator('..');
 }
 async function openSearchFromHome(page: Page) {
-  const link = page.getByRole('link', { name: 'Все объявления', exact: true });
+  // The catalog link moves to quick search when there are no national offers.
+  // The recent listings feed has a separate link to a regional search.
+  const link = page
+    .getByRole('region', { name: 'Объявления по России', exact: true })
+    .or(page.getByRole('navigation', { name: 'Что обычно ищут', exact: true }))
+    .getByRole('link', { name: 'Все объявления', exact: true });
   await expect(link).toHaveAttribute('href', '/sitemap#listings');
   await link.click();
   await expect(page).toHaveURL('/sitemap#listings');

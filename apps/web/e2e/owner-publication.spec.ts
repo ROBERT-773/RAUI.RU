@@ -149,6 +149,16 @@ async function selectAdditionalStations(stations: Locator) {
   }
 }
 
+async function revealKitchenArea(form: Locator) {
+  const kitchen = form.getByLabel(/Площадь кухни, м²/);
+  await expect(kitchen).toBeAttached(saveTimeout);
+  const closedGroup = kitchen.locator('xpath=ancestor::details[not(@open)][1]');
+  if (await closedGroup.count())
+    await closedGroup.locator(':scope > summary').click(saveTimeout);
+  await expect(kitchen).toBeVisible(saveTimeout);
+  return kitchen;
+}
+
 async function selectTverskaya(form: Locator) {
   const metro = form
     .locator('details:not([open]) > summary')
@@ -190,6 +200,17 @@ async function openAgentInventory(page: Page) {
     .getByRole('link', { name: 'Мои объявления', exact: true })
     .click();
 }
+// Browser projects share a disposable search index. The same title can
+// legitimately describe multiple listings, but the listing ID must be unique.
+function listingLinks(page: Page, path: string) {
+  return page.locator(`a[href="${path}"], a[href^="${path}?"]`);
+}
+function searchResult(page: Page, path: string, title: string) {
+  return page
+    .getByRole('link', { name: title, exact: true })
+    .and(listingLinks(page, path));
+}
+
 async function expectServerPhotos(images: Locator, count: number) {
   await expect(images).toHaveCount(count, saveTimeout);
   // A narrow viewport may leave offscreen images outside the lazy load margin.
@@ -1163,7 +1184,7 @@ test('owner saves a draft, uploads five photos and publishes only after staff ap
     await expect(async () => {
       await visitor.goto(searchPath);
       await expect(
-        visitor.getByRole('link', { name: title, exact: true }),
+        searchResult(visitor, '/listings/' + listingId, title),
       ).toBeVisible({ timeout: 2000 });
     }).toPass({ timeout: 20000 });
     const publishedQuota = await page.request.get(
@@ -1802,10 +1823,7 @@ async function fillApartmentDetails(
     form.getByRole('group', { name: 'Характеристики объекта', exact: true }),
   ).toBeVisible(saveTimeout);
   await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
-  const kitchen = form.getByLabel(/Площадь кухни, м²/);
-  const closedGroup = kitchen.locator('xpath=ancestor::details[not(@open)][1]');
-  if (await closedGroup.count())
-    await closedGroup.locator(':scope > summary').click();
+  const kitchen = await revealKitchenArea(form);
   await kitchen.fill('9');
   const twoRooms = form
     .getByRole('group', { name: 'Быстрый выбор количества комнат' })
@@ -2277,11 +2295,15 @@ test('opens the photo stage before pricing and publishes an apartment in a new b
       });
     await expect(async () => {
       await visitor.goto(searchPath);
-      await expect(
-        visitor.getByRole('link', { name: title, exact: true }),
-      ).toHaveAttribute('href', new RegExp(`^${publicPath}(?:\\?|$)`), {
-        timeout: 2000,
-      });
+      const result = searchResult(visitor, publicPath, title);
+      await expect(result).toBeVisible({ timeout: 2000 });
+      await expect(result).toHaveAttribute(
+        'href',
+        new RegExp(`^${publicPath}(?:\\?|$)`),
+        {
+          timeout: 2000,
+        },
+      );
     }).toPass({ timeout: 20000 });
   } finally {
     await staff.close();
@@ -2555,9 +2577,9 @@ test('agency creates its first organization and publishes a listing after modera
       });
     await expect(async () => {
       await visitor.goto(searchPath);
-      await expect(
-        visitor.getByRole('link', { name: title, exact: true }),
-      ).toBeVisible({ timeout: 2000 });
+      await expect(searchResult(visitor, listingPath, title)).toBeVisible({
+        timeout: 2000,
+      });
     }).toPass({ timeout: 20000 });
   } finally {
     await agentContext.close();
@@ -2916,7 +2938,13 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       '/api/v1/media/' + secondPhoto.id + '/small',
       page.url(),
     ).href;
-    await expect(firstPhoto).toHaveJSProperty('src', savedCover);
+    const savedThumb = new URL(
+      '/api/v1/media/' + secondPhoto.id + '/thumb',
+      page.url(),
+    ).href;
+    await expect(firstPhoto).toHaveJSProperty('src', savedThumb);
+    await firstPhoto.scrollIntoViewIfNeeded();
+    await expect(firstPhoto).toHaveJSProperty('naturalWidth', 240);
     await expect(unsavedTour).toHaveValue(tour);
     await unsavedTour.fill(beforeTour);
     await expect(
@@ -2933,6 +2961,7 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
     await expect(bar.getByLabel('Фото 14/21 — готово')).toBeVisible();
     expect(await photos()).toHaveLength(14);
     await expectServerPhotos(firstPhoto, 1);
+    await expect(firstPhoto).toHaveJSProperty('src', savedThumb);
     if (info.project.use.hasTouch) {
       await page.setViewportSize(uploadSize);
       await page.emulateMedia({ colorScheme: 'light' });
@@ -3032,14 +3061,33 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
     await press(boxes.nth(7));
     await expect(boxes.nth(6)).not.toBeChecked();
     expect((await photos()).length).toBe(14);
-    const posted = page.waitForResponse((response) =>
-      endpoint(response, 'POST', '/api/v1/media'),
+    // Parallel uploads may finish out of order. The wire format is a JSON
+    // metadata line followed by the original binary payload after the first LF.
+    const readUpload = (response: Response) => {
+      const bytes = response.request().postDataBuffer();
+      const lf = bytes?.indexOf(0x0a) ?? -1;
+      if (!bytes || lf < 1) throw new Error('Missing upload metadata line');
+      const metadata = JSON.parse(bytes.toString('utf8', 0, lf)) as {
+        filename: string;
+        listingId: string;
+        mime: string;
+      };
+      return { metadata, payload: bytes.subarray(lf + 1) };
+    };
+    const posted = page.waitForResponse(
+      (response) =>
+        endpoint(response, 'POST', '/api/v1/media') &&
+        readUpload(response).metadata.filename === chosen[0]!.name,
     );
     await press(add);
     const response = await posted;
-    const body = response.request().postDataJSON();
-    expect(body.mime).toBe('image/heic');
-    expect(Buffer.from(body.base64, 'base64').equals(heic)).toBe(true);
+    expect(response.request().headers()['content-type']).toBe(
+      'application/octet-stream',
+    );
+    const { metadata, payload } = readUpload(response);
+    expect(metadata.listingId).toBe(id);
+    expect(metadata.mime).toBe('image/heic');
+    expect(payload.equals(heic)).toBe(true);
     expect(response.status()).toBe(201);
     const uploaded = (await response.json()).id;
     await expect(choice).toHaveCount(0);
@@ -3052,20 +3100,16 @@ test('gallery overflow preselects free slots and sends the HEIC original for con
       )
       .toBe(21);
     await expect(picker).toBeDisabled();
-    const decoded = editor
-      .locator('img[src*="/' + uploaded + '/small"]')
-      .first();
-    await decoded.scrollIntoViewIfNeeded();
-    await expect
-      .poll(() =>
-        decoded.evaluate(
-          (img) =>
-            img instanceof HTMLImageElement &&
-            img.complete &&
-            img.naturalWidth > 0,
-        ),
-      )
-      .toBe(true);
+    const heicThumb = `/api/v1/media/${uploaded}/thumb`;
+    const decoded = editor.locator(
+      `img[alt="Фотография объекта"][src$="${heicThumb}"]`,
+    );
+    await expectServerPhotos(decoded, 1);
+    await expect(decoded).toHaveJSProperty(
+      'src',
+      new URL(heicThumb, page.url()).href,
+    );
+    await expect(decoded).toHaveJSProperty('naturalWidth', 240);
     await page.screenshot({
       path: info.outputPath('photo-heic-ready.png'),
       scale: 'css',
@@ -3269,6 +3313,7 @@ test('phone photo controls persist turns and replace the deleted cover', async (
       .toEqual(['ready', 'ready']);
     const [first, second] = await files();
     const url = '/api/v1/media/' + first!.id + '/small';
+    const thumbUrl = '/api/v1/media/' + first!.id + '/thumb';
     await expect(cover).toHaveAttribute('src', url, { timeout: 15000 });
     const thumb = gallery
       .getByRole('img', { name: 'Фотография объекта' })
@@ -3287,18 +3332,34 @@ test('phone photo controls persist turns and replace the deleted cover', async (
         ctx.drawImage(img, -6, -6, 12, 12);
         return Array.from(ctx.getImageData(0, 0, 12, 12).data);
       }, degrees);
-    const expected = new Map<number, number[]>();
-    for (const angle of [0, 90, 270])
-      expected.set(angle, await pixels(cover, angle));
+    // The 240 px and full-size renditions are encoded separately. Rotate
+    // each decoded original to obtain its own reference, before any edits.
+    const reference = async (image: Locator, source: string) => {
+      await expect(image).toHaveJSProperty(
+        'src',
+        new URL(source, page.url()).href,
+      );
+      await image.scrollIntoViewIfNeeded();
+      const expected = new Map<number, number[]>();
+      for (const angle of [0, 90, 270])
+        expected.set(angle, await pixels(image, angle));
+      return { image, source, expected };
+    };
+    const references = [
+      await reference(cover, url),
+      await reference(thumb, thumbUrl),
+    ];
     const verifyTurn = async (angle: number) => {
-      const source = url + (angle ? '?rotation=' + angle : '');
-      for (const image of [cover, thumb]) {
+      const orientation = angle ? '?rotation=' + angle : '';
+      for (const { image, source, expected } of references) {
         await expect(image).toHaveJSProperty(
           'src',
-          new URL(source, page.url()).href,
+          new URL(source + orientation, page.url()).href,
         );
         await image.scrollIntoViewIfNeeded();
         const actual = await pixels(image, 0);
+        if (image === thumb)
+          await expect(image).toHaveJSProperty('naturalWidth', 240);
         const difference = (ref: number[]) =>
           actual.reduce((sum, value, i) => sum + Math.abs(value - ref[i]!), 0) /
           actual.length;
@@ -3360,6 +3421,10 @@ test('phone photo controls persist turns and replace the deleted cover', async (
       'src',
       '/api/v1/media/' + second!.id + '/small',
     );
+    await expect(thumb).toHaveJSProperty(
+      'src',
+      new URL('/api/v1/media/' + second!.id + '/thumb', page.url()).href,
+    );
     expect((await files()).map((p) => p.id)).toEqual([second!.id]);
     await snapshot('photo-new-cover');
     await title.fill(originalTitle);
@@ -3368,6 +3433,10 @@ test('phone photo controls persist turns and replace the deleted cover', async (
     await expect(cover).toHaveAttribute(
       'src',
       '/api/v1/media/' + second!.id + '/small',
+    );
+    await expect(thumb).toHaveJSProperty(
+      'src',
+      new URL('/api/v1/media/' + second!.id + '/thumb', page.url()).href,
     );
     await tap(action('Удалить фото'));
     await expect(bar).toContainText('Фото 0/21');
@@ -3596,11 +3665,12 @@ test('checks the same submission after losing the final response', async ({
     ).toBeVisible(saveTimeout);
     await expect(reopened.locator('input[name="floor"]')).toHaveValue('11');
     await expect(reopened.locator('input[name="floors"]')).toHaveValue('17');
-    await expect(reopened.getByLabel(/Площадь кухни, м²/)).toHaveValue('9,5');
+    const restoredKitchen = await revealKitchenArea(reopened);
+    await expect(restoredKitchen).toHaveValue('9,5');
     await reopened
       .locator('summary')
       .filter({ hasText: 'Площади и планировка комнат' })
-      .click();
+      .click(saveTimeout);
     await expect(
       reopened.getByLabel('Санузел, м²', { exact: true }),
     ).toHaveValue('4,5');
@@ -4567,9 +4637,9 @@ test('independent agent reopens an apartment sale draft, revises its preview and
       });
     await expect(async () => {
       await visitor.goto(searchPath);
-      await expect(
-        visitor.getByRole('link', { name: title, exact: true }),
-      ).toBeVisible({ timeout: 2000 });
+      await expect(searchResult(visitor, listingPath, title)).toBeVisible({
+        timeout: 2000,
+      });
     }).toPass({ timeout: 20000 });
   } finally {
     await staffContext.close();
@@ -4585,7 +4655,7 @@ const apartmentRentals = {
     ],
     facts: [
       ['Залог', '25 000 ₽'],
-      ['Комиссия', '35 %'],
+      ['Комиссия', 'Платит арендатор · 35 %'],
       ['Коммунальные платежи', 'Арендатор оплачивает всю квитанцию'],
     ],
   },
@@ -5053,7 +5123,6 @@ for (const [
       await form.getByLabel(label, { exact: true }).fill(value);
     }
     if (apartmentLongRental) {
-      await form.locator('details[data-card="Метро и МЦД"] > summary').click();
       await selectTverskaya(form);
     } else if (dealType === 'sale') {
       await expect(
@@ -5069,10 +5138,10 @@ for (const [
     await area.pressSequentially(size);
     await area.press('Tab');
     await expect(area).toHaveValue(size);
-    if (apartmentLongRental)
-      await form.locator('details[data-section="areas"] > summary').click();
-    if (category === 'apartment' || category === 'aparthotel')
-      await form.getByLabel(/Площадь кухни, м²/).fill('9');
+    if (category === 'apartment' || category === 'aparthotel') {
+      const kitchen = await revealKitchenArea(form);
+      await kitchen.fill('9');
+    }
 
     const input = (key: string) =>
       form.locator('input[name="' + key + '"]:not([type=hidden])').first();
@@ -5711,12 +5780,15 @@ for (const [
         await expect(priceInput).toHaveValue(
           price.replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
         );
+        const savePrice = action('Сохранить');
+        await expect(savePrice).toBeVisible(saveTimeout);
+        await expect(savePrice).toBeEnabled(saveTimeout);
         const [write] = await Promise.all([
           page.waitForResponse(
             (r) => endpoint(r, 'PATCH', '/api/v1/listings/' + id),
             saveTimeout,
           ),
-          action('Сохранить изменения').click(),
+          savePrice.click(saveTimeout),
         ]);
         expect(write.status(), await write.text()).toBe(200);
         expect(await write.json()).toMatchObject({
@@ -5863,9 +5935,9 @@ for (const [
         });
       await expect(async () => {
         await visitor.goto(search);
-        await expect(
-          visitor.getByRole('link', { name: title, exact: true }),
-        ).toBeVisible({ timeout: 2000 });
+        await expect(searchResult(visitor, path, title)).toBeVisible({
+          timeout: 2000,
+        });
       }).toPass({ timeout: 20000 });
 
       resetE2eRateLimits();
@@ -5890,9 +5962,7 @@ for (const [
         await expect(
           visitor.getByRole('status', { name: 'Количество объявлений' }),
         ).toBeVisible({ timeout: 3000 });
-        await expect(
-          visitor.getByRole('link', { name: title, exact: true }),
-        ).toHaveCount(0);
+        await expect(listingLinks(visitor, path)).toHaveCount(0);
       }).toPass({ timeout: 20000 });
     } finally {
       await staff.close();

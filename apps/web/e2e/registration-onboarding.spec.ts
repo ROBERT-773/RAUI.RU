@@ -516,7 +516,13 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await expect(station).toHaveAttribute('aria-pressed', 'true');
     await next.click();
     await form.getByLabel('Площадь, м² *', { exact: true }).fill('48');
-    await form.getByLabel(/Площадь кухни, м²/).fill('9');
+    const areas = form.locator('details[data-section="areas"]');
+    await expect(areas).toBeVisible();
+    if ((await areas.getAttribute('open')) === null)
+      await areas.locator(':scope > summary').click();
+    const kitchen = form.getByLabel(/Площадь кухни, м²/);
+    await expect(kitchen).toBeVisible();
+    await kitchen.fill('9');
     await form
       .getByRole('group', { name: 'Быстрый выбор количества комнат' })
       .getByRole('button', { name: '2', exact: true })
