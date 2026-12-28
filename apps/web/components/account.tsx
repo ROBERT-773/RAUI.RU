@@ -465,10 +465,12 @@ export default function Account({
           </Button>
         ))}
       {canList && <Link href="/account/listings">Мои объявления</Link>}
-      {user.role === 'agent' && <AgentPublicProfile key={user.id} />}
+      {user.role === 'agent' && (
+        <AgentPublicProfile key={`agent-profile-${user.id}`} />
+      )}
       {(user.role === 'agent' || user.role === 'agency') && (
         <AgencyPublicProfiles
-          key={user.id}
+          key={`agency-profiles-${user.id}`}
           userId={user.id}
           canCreate={user.role === 'agency'}
         />
@@ -741,7 +743,9 @@ export default function Account({
           )}
         </>
       )}
-      {tab === 'subscriptions' && <AccountSubscriptions key={user.id} />}
+      {tab === 'subscriptions' && (
+        <AccountSubscriptions key={`subscriptions-${user.id}`} />
+      )}
       {tab === 'notifications' && (
         <>
           <label>

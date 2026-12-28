@@ -594,6 +594,45 @@ test.each([
   },
 );
 
+test('an agent keeps one public profile form across rerenders and tab changes', async () => {
+  stubFetch('fetch', async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (url.endsWith('/auth/me'))
+        return {
+          id: 'agent-id',
+          public_id: '17',
+          role: 'agent',
+          display_name: 'Seller',
+        };
+      if (
+        url.endsWith('/organizations') ||
+        url.endsWith('/listing-subscriptions')
+      )
+        return [];
+      if (url.endsWith('/professional-profile')) return { profile: null };
+      return { items: [], cursor: null };
+    },
+  }));
+  const { rerender } = render(<Account />);
+  const title = 'Публичный профиль агента';
+  fireEvent.click(await screen.findByText(title));
+  const name = await screen.findByLabelText('Публичное имя');
+  fireEvent.change(name, { target: { value: 'Риелтор Рассвет' } });
+
+  rerender(<Account />);
+  expect(screen.getAllByText(title)).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Подписки' }));
+  await screen.findByText(/Подписок пока нет/);
+  expect(screen.getAllByText(title)).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Избранное' }));
+  await screen.findByText('Здесь пока нет объявлений.');
+  expect(screen.getAllByText(title)).toHaveLength(1);
+  expect(screen.getByLabelText('Публичное имя')).toBe(name);
+  expect(screen.getByDisplayValue('Риелтор Рассвет')).toBe(name);
+});
+
 test('the listing link follows the selected agency in the cabinet', async () => {
   stubFetch('fetch', async (url) => ({
     ok: true,
