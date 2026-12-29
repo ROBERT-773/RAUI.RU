@@ -334,6 +334,72 @@ test('Playwright status logs exclude test data, errors, private paths and attach
   assert.ok(!output.includes(marker));
 });
 
+test('failed browser checks report coordinates and timings without exposing test values', (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const reporter = new StatusReporter();
+  const file = '/PRIVATE_DATA/registration-onboarding.spec.ts';
+  const location = { file, line: 335 };
+  const secret = 'PRIVATE_DATA';
+  const error = {
+    message: 'expect(received) ' + secret + '\nExpected: 201\nReceived: 403\n',
+    stack: secret,
+  };
+  reporter.onTestEnd(
+    {
+      id: 'a'.repeat(20) + '-' + 'b'.repeat(20),
+      parent: { project: () => ({ name: 'ios-webkit' }) },
+      location,
+      title: secret,
+    },
+    {
+      status: 'failed',
+      startTime: new Date(0),
+      duration: 300,
+      error,
+      annotations: [
+        { type: 'api-timing', description: 'GET admin 500 135' },
+        { type: 'api-timing', description: 'POST auth 201 24' },
+        { type: 'api-timing', description: 'POST auth 201 24 ' + secret },
+        { type: secret, description: secret },
+      ],
+      steps: [
+        { location, category: secret, title: secret, duration: 120 },
+        {
+          category: 'hook',
+          steps: [
+            {
+              category: 'expect',
+              location: { file, line: 621 },
+              title: secret,
+              duration: 2,
+              error,
+            },
+          ],
+        },
+        { category: 'pw:api', location: { file, line: 813 }, duration: 3 },
+      ],
+    },
+  );
+  const { failure } = reporter.tests[0];
+  assert.deepEqual(failure.recentResponses, [
+    'GET admin 500 135',
+    'POST auth 201 24',
+  ]);
+  assert.deepEqual(failure.errors, ['GET admin 500 135']);
+  assert.equal(failure.line, 621);
+  assert.equal(failure.kind, 'assertion');
+  assert.equal(failure.expected, 201);
+  assert.equal(failure.received, 403);
+  assert.deepEqual(failure.steps[1], {
+    line: 621,
+    category: 'expect',
+    durationMs: 2,
+    failed: true,
+  });
+  assert.ok(!JSON.stringify([log.mock.calls, reporter.tests]).includes(secret));
+  assert.match(log.mock.calls[0].arguments[0], /line=621::/);
+});
+
 test('E2E gate requires all 410 distinct project results on one revision', (t) => {
   t.mock.method(console, 'log', () => {});
   const sha = 'a'.repeat(40);

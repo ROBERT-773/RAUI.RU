@@ -5389,7 +5389,7 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
         dataTransfer: {
           files: [
             new File(['synthetic-image'], 'object.png', { type: 'image/png' }),
-            new File(['second'], 'second.png', { type: 'image/png' }),
+            new File(['second-' + action], 'second.png', { type: 'image/png' }),
             new File(['third'], 'third.png', { type: 'image/png' }),
           ],
         },
@@ -5401,6 +5401,33 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
         /Получили подтверждение для 1 из 3.*Загрузка приостановлена/,
       ),
     ).toBeTruthy();
+    // Reads and digests run concurrently within each pair. The API uses
+    // the batch and position, not the arrival order, to order photos.
+    const uploads = () =>
+      vi.mocked(api).mock.calls.filter(([path]) => path === 'v1/media');
+    function pair(offset: number, names: [string, string], start: number) {
+      const calls = uploads();
+      expect(calls).toHaveLength(offset + 2);
+      return names.map((filename, index) => {
+        const call = calls
+          .slice(offset)
+          .find(
+            ([, , body]) =>
+              (body as { filename: string }).filename === filename,
+          );
+        expect(call?.[1]).toBe('POST');
+        expect(call?.[2]).toMatchObject({
+          filename,
+          uploadBatch: { id: batchId, position: start + index },
+        });
+        return call!;
+      });
+    }
+    const batchId = (uploads()[0]?.[2] as { uploadBatch: { id: string } })
+      .uploadBatch.id;
+    expect(batchId).toEqual(expect.any(String));
+    expect(batchId.length).toBeGreaterThan(0);
+    const [, firstAttempt] = pair(0, ['object.png', 'second.png'], 0);
     if (action !== 'retry') {
       failNextMediaRead = action === 'cancel after refresh failure';
       fireEvent.click(
@@ -5427,12 +5454,7 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
             .disabled,
         ).toBe(false),
       );
-      expect(
-        vi
-          .mocked(api)
-          .mock.calls.filter(([path]) => path === 'v1/media')
-          .map((call) => (call[2] as { filename: string }).filename),
-      ).toEqual(['object.png', 'second.png']);
+      pair(0, ['object.png', 'second.png'], 0);
       expect(
         screen.queryByRole('button', {
           name: 'Повторить отправку «second.png»',
@@ -5444,16 +5466,11 @@ test.each(['retry', 'cancel', 'cancel after refresh failure'])(
       screen.getByRole('button', { name: 'Повторить отправку «second.png»' }),
     );
     await screen.findByText('Фотографии переданы серверу.');
-    const calls = vi
-      .mocked(api)
-      .mock.calls.filter((call) => call[0] === 'v1/media');
-    expect(
-      calls.map((call) => (call[2] as { filename: string }).filename),
-    ).toEqual(['object.png', 'second.png', 'second.png', 'third.png']);
-    expect(calls[1]?.[2]).toEqual(calls[2]?.[2]);
+    const [secondAttempt] = pair(2, ['second.png', 'third.png'], 1);
+    expect(firstAttempt![2]).toEqual(secondAttempt![2]);
     // Same payload and idempotency key, but a retry needs a fresh deadline.
-    const { signal: firstDeadline, ...original } = calls[1]![3]!;
-    const { signal: retryDeadline, ...retried } = calls[2]![3]!;
+    const { signal: firstDeadline, ...original } = firstAttempt![3]!;
+    const { signal: retryDeadline, ...retried } = secondAttempt![3]!;
     expect(original).toEqual(retried);
     expect(original.idempotencyKey).toBeTruthy();
     expect(firstDeadline).toBeInstanceOf(AbortSignal);

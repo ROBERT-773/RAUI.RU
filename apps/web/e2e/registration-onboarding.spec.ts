@@ -350,6 +350,28 @@ test('new owner registers, saves a draft and publishes after moderation', async 
   } satisfies SearchDefinition;
   const staffContext = await browser.newContext();
   const visitorContext = await browser.newContext();
+  // Diagnostics for this flow only. Never retain URLs, bodies or headers.
+  const info = test.info();
+  const observe = (response: Response) => {
+    const route = new URL(response.url()).pathname.split('/');
+    const service = route[3];
+    const method = response.request().method();
+    if (
+      route[1] !== 'api' ||
+      route[2] !== 'v1' ||
+      !service ||
+      !['auth', 'admin', 'listings', 'media', 'search'].includes(service) ||
+      !['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(method)
+    )
+      return;
+    const ms = Math.round(response.request().timing().responseStart);
+    info.annotations.push({
+      type: 'api-timing',
+      description: [method, service, response.status(), ms].join(' '),
+    });
+  };
+  const contexts = [page.context(), staffContext, visitorContext];
+  for (const context of contexts) context.on('response', observe);
   try {
     await page.goto('/account');
     await page
@@ -810,6 +832,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     ).toBeVisible();
     await expect(searchLink).toHaveCount(0);
   } finally {
+    for (const context of contexts) context.off('response', observe);
     await staffContext.close();
     await visitorContext.close();
   }

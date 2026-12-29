@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
@@ -84,8 +85,77 @@ export function permittedSkips(project) {
   );
 }
 
-// CI captures only a test locator, status and duration. No titles, error bodies,
-// stdout, request content, environment snapshots, traces or screenshots.
+// Only source coordinates, known operations and numeric timings may leave
+// the runner. Titles, locator arguments and error text can include user data.
+function failureDetails(test, result) {
+  const file = test.location.file;
+  const steps = [];
+  function visit(items = []) {
+    for (const step of items) {
+      if (
+        step.location?.file === file &&
+        Number.isSafeInteger(step.location.line)
+      ) {
+        const category = ['expect', 'pw:api', 'test.step'].includes(
+          step.category,
+        )
+          ? step.category
+          : 'other';
+        steps.push({
+          line: step.location.line,
+          category,
+          durationMs: Number.isSafeInteger(step.duration)
+            ? step.duration
+            : null,
+          failed: Boolean(step.error),
+        });
+      }
+      visit(step.steps);
+    }
+  }
+  visit(result.steps);
+  const error = result.error ?? result.errors?.[0];
+  const location = error?.location;
+  const last = steps.findLast((step) => step.failed) ?? steps.at(-1);
+  const message = stripVTControlCharacters(error?.message ?? '');
+  const kind =
+    [
+      ['connection-reset', /ECONNRESET/],
+      ['network', /ERR_NETWORK|request failed|fetch failed/i],
+      ['strict-locator', /strict mode violation/i],
+      ['timeout', /timeout|timed out/i],
+      ['assertion', /expect\(/],
+    ].find(([, expression]) => expression.test(message))?.[0] ?? 'other';
+  const line =
+    location?.file === file && Number.isSafeInteger(location.line)
+      ? location.line
+      : (last?.line ?? test.location.line);
+  const details = { line, kind, steps: steps.slice(-6) };
+  const statusMismatch = message.match(
+    /^Expected:\s*(200|201|204|400|401|403|404|409|422|429)\s*\nReceived:\s*([1-5]\d{2})\s*$/m,
+  );
+  if (statusMismatch) {
+    details.expected = Number(statusMismatch[1]);
+    details.received = Number(statusMismatch[2]);
+  }
+  const timings = (result.annotations ?? [])
+    .filter(
+      ({ type, description }) =>
+        type === 'api-timing' &&
+        /^(GET|POST|PATCH|PUT|DELETE) (auth|admin|listings|media|search) [1-5]\d\d (-1|\d{1,6})$/.test(
+          description ?? '',
+        ),
+    )
+    .map(({ description }) => description);
+  if (timings.length) {
+    details.recentResponses = timings.slice(-6);
+    details.errors = timings
+      .filter((row) => Number(row.split(' ')[2]) >= 400)
+      .slice(-6);
+  }
+  return details;
+}
+
 export default class StatusReporter {
   tests = [];
   printsToStdio() {
@@ -115,6 +185,8 @@ export default class StatusReporter {
       durationMs: result.duration,
     };
     if (row.status === 'skipped') row.skipId = skipId(file, test.title);
+    if (row.status !== 'passed' && row.status !== 'skipped')
+      row.failure = failureDetails(test, result);
     this.tests.push(row);
     const message = [
       row.startedAt,
@@ -131,9 +203,11 @@ export default class StatusReporter {
         '::error file=apps/web/e2e/' +
           file +
           ',line=' +
-          row.line +
+          row.failure.line +
           '::' +
-          message,
+          message +
+          ' ' +
+          JSON.stringify(row.failure),
       );
   }
   onError() {
