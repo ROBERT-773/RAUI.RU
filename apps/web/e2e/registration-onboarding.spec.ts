@@ -7,6 +7,7 @@ import {
 import { openCabinetPersonalMenu } from './cabinet-menu';
 import { test, expect, type Page, type Response } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -352,7 +353,9 @@ test('new owner registers, saves a draft and publishes after moderation', async 
   const visitorContext = await browser.newContext();
   // Diagnostics for this flow only. Never retain URLs, bodies or headers.
   const info = test.info();
+  let rateLimited = 0;
   const observe = (response: Response) => {
+    if (response.status() === 429) rateLimited++;
     const route = new URL(response.url()).pathname.split('/');
     const service = route[3];
     const method = response.request().method();
@@ -403,6 +406,9 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       page.getByRole('heading', { name: 'Кабинет собственника', exact: true }),
     ).toBeVisible();
     await expectPendingListingWriteDenied(page);
+    // RateGuard runs before the permission check, so this POST has already
+    // consumed the shared loopback API budget. Its minute ends by this time.
+    const firstWindowEnds = performance.now() + 60_000;
 
     const privateDirectory = process.env.LOCAL_PRIVATE_DIR;
     if (process.env.NODE_ENV !== 'test' || !privateDirectory)
@@ -715,6 +721,11 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     await moderateListing(staff, id, title, { rejectReason: rejectionReason });
     expect((await visitor.request.get('/listings/' + id)).status()).toBe(404);
 
+    // Owner, moderator and guest can exceed 300 API requests together.
+    // Pace the correction phase without clearing the counter or retrying a POST.
+    const remaining = Math.ceil(firstWindowEnds - performance.now());
+    if (remaining > 0) await delay(remaining);
+
     await page.goto('/account/listings?listing=' + id);
     await listing
       .locator('summary')
@@ -817,9 +828,16 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       .getByRole('button', { name: 'Действия: Управление публикацией' })
       .click();
     page.once('dialog', (dialog) => dialog.accept());
-    await listing
-      .getByRole('button', { name: 'Перенести в архив', exact: true })
-      .click();
+    const [archived] = await Promise.all([
+      page.waitForResponse((response) =>
+        endpoint(response, 'POST', '/api/v1/listings/' + id + '/transitions'),
+      ),
+      listing
+        .getByRole('button', { name: 'Перенести в архив', exact: true })
+        .click(),
+    ]);
+    expect(archived.status()).toBe(201);
+    expect(await archived.json()).toMatchObject({ id, status: 'archived' });
     await expect(
       listing.getByText('Статус: В архиве', { exact: true }),
     ).toBeVisible();
@@ -831,6 +849,7 @@ test('new owner registers, saves a draft and publishes after moderation', async 
       visitor.getByRole('status', { name: 'Количество объявлений' }),
     ).toBeVisible();
     await expect(searchLink).toHaveCount(0);
+    expect(rateLimited).toBe(0);
   } finally {
     for (const context of contexts) context.off('response', observe);
     await staffContext.close();
