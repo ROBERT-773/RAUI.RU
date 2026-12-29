@@ -675,3 +675,44 @@ test('Yandex partial failure keeps good tiles and retries the missing image only
     redraw.mockRestore();
   }
 });
+
+test('zooming away during a tile retry releases the next retry without tileunload', () => {
+  const add = vi.spyOn(L.TileLayer.prototype, 'addTo');
+  try {
+    const { container } = render(
+      <PublicYandexTiles enabled>
+        <MapCanvas {...locationMapProps} onShowList={vi.fn()} />
+      </PublicYandexTiles>,
+    );
+    const layer = add.mock.contexts[0] as L.TileLayer;
+    const first = document.createElement('img'),
+      next = document.createElement('img');
+    first.src = '/api/maps/yandex/4/8/6';
+    next.src = '/api/maps/yandex/5/16/12';
+    container.append(first, next);
+    const retry = { name: 'Загрузить карту ещё раз' };
+    act(() => {
+      layer.fire('tileerror', { tile: first });
+    });
+    const button = screen.getByRole('button', retry) as HTMLButtonElement;
+    fireEvent.click(button);
+    expect(button.disabled).toBe(true);
+    first.remove();
+    act(() => {
+      layer.fire('tileabort', { tile: first });
+    });
+    expect(screen.queryByRole('button', retry)).toBeNull();
+    act(() => {
+      layer.fire('tileerror', { tile: next });
+    });
+    const reload = vi.spyOn(next, 'setAttribute');
+    fireEvent.click(screen.getByRole('button', retry));
+    expect(reload).toHaveBeenCalledExactlyOnceWith('src', next.src);
+    act(() => {
+      layer.fire('tileload', { tile: next });
+    });
+    expect(screen.queryByRole('button', retry)).toBeNull();
+  } finally {
+    add.mockRestore();
+  }
+});
