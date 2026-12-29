@@ -1740,7 +1740,6 @@ async function fillApartmentDetails(
     .selectOption('moscow');
   if (savePartialAddress) {
     const partialAddress = `Москва, Тверская улица ${randomUUID()}`;
-    await form.getByLabel('Адрес', { exact: true }).fill(partialAddress);
     await savePartialAddress(partialAddress);
     await expect(form.getByLabel('Адрес', { exact: true })).toHaveValue(
       partialAddress,
@@ -4102,30 +4101,59 @@ test('independent agent reopens an apartment sale draft, revises its preview and
   const form = page.locator('form.listing-wizard');
   let partialId: string | undefined;
   const savePartialAddress = async (partialAddress: string) => {
-    const [stored] = await Promise.all([
+    // Autosave and the button issue the same PUT. Observe them separately:
+    // only the explicit save should show the manual confirmation.
+    const waitForWrite = (prior?: { id: string; version: number }) =>
       page.waitForResponse((response) => {
         const request = response.request();
+        const path = new URL(response.url()).pathname;
+        const prefix = '/api/v1/account/listing-drafts/';
+        if (request.method() !== 'PUT' || !path.startsWith(prefix))
+          return false;
+        const body = request.postDataJSON();
         return (
-          request.method() === 'PUT' &&
-          new URL(response.url()).pathname.startsWith(
-            '/api/v1/account/listing-drafts/',
-          ) &&
-          request.postDataJSON()?.form?.address === partialAddress &&
-          request.postDataJSON()?.form?.step === 1
+          body?.form?.address === partialAddress &&
+          body.form.step === 1 &&
+          (!prior ||
+            (path === prefix + prior.id && body.version === prior.version))
         );
-      }, saveTimeout),
-      form
-        .getByRole('button', { name: 'Сохранить в черновики', exact: true })
-        .click(saveTimeout),
+      }, saveTimeout);
+    const save = form.getByRole('button', {
+      name: 'Сохранить в черновики',
+      exact: true,
+    });
+    const confirmation = form.getByText(
+      'Черновик сохранён в кабинете. Можно продолжить сейчас или вернуться позже.',
+      { exact: true },
+    );
+    const [automatic] = await Promise.all([
+      waitForWrite(),
+      form.getByLabel('Адрес', { exact: true }).fill(partialAddress),
     ]);
-    expect(stored.ok(), await stored.text()).toBe(true);
+    expect(automatic.status()).toBe(200);
+    const prior = (await automatic.json()) as {
+      id: string;
+      version: number;
+      updated_at: string;
+    };
+    expect(prior.id).toBeTruthy();
+    expect(prior.version).toBeGreaterThan(0);
     await expect(
-      form.getByText(
-        'Черновик сохранён в кабинете. Можно продолжить сейчас или вернуться позже.',
-        { exact: true },
-      ),
-    ).toBeVisible(saveTimeout);
+      form
+        .getByRole('status')
+        .filter({ hasText: 'Сохранено в кабинете' })
+        .locator('time'),
+    ).toHaveAttribute('datetime', prior.updated_at, saveTimeout);
+    await expect(save).toBeEnabled(saveTimeout);
+    await expect(confirmation).toBeHidden();
+    const [stored] = await Promise.all([
+      waitForWrite(prior),
+      save.click(saveTimeout),
+    ]);
+    expect(stored.status()).toBe(200);
+    await expect(confirmation).toBeVisible(saveTimeout);
     partialId = ((await stored.json()) as { id: string }).id;
+    expect(partialId).toBe(prior.id);
     const isPartialEditor = (url: URL) =>
       url.pathname === creationPath &&
       url.searchParams.get('draft') === partialId;
