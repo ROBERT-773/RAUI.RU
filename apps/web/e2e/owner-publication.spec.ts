@@ -3310,11 +3310,46 @@ test('phone photo controls persist turns and replace the deleted cover', async (
   const gallery = editor.getByRole('region', { name: 'Файлы объявления' });
   const action = (name: string) =>
     gallery.getByRole('button', { name, exact: true }).first();
-  const tap = async (control: Locator) => {
+  const tap = async (control: Locator, align = false) => {
     await expect(control).toBeEnabled({ timeout: 15000 });
     if (info.project.use.hasTouch) await control.tap();
     else {
       await gallery.locator('li[data-pos="0"]').hover();
+      if (align) {
+        const stableFrames = await control.evaluate(async (button) => {
+          button.scrollIntoView({ block: 'center', behavior: 'instant' });
+          let previous: number[] = [];
+          let stable = 0;
+          for (let i = 0; i < 180; i++) {
+            await new Promise<number>((ok) => requestAnimationFrame(ok));
+            const r = button.getBoundingClientRect();
+            const rect = [r.left, r.top, r.width, r.height, window.scrollY];
+            const node = document.elementFromPoint(
+              r.left + r.width / 2,
+              r.top + r.height / 2,
+            );
+            const visible =
+              button.isConnected &&
+              !!node &&
+              button.contains(node) &&
+              r.left >= 0 &&
+              r.top >= 0 &&
+              r.right <= innerWidth &&
+              r.bottom <= innerHeight &&
+              !button.matches(':disabled');
+            stable = !visible
+              ? 0
+              : previous.length &&
+                  rect.every((v, j) => Math.abs(v - previous[j]!) < 0.25)
+                ? stable + 1
+                : 1;
+            if (stable >= 3) break;
+            previous = rect;
+          }
+          return stable;
+        });
+        expect(stableFrames).toBeGreaterThanOrEqual(3);
+      }
       await control.click();
     }
   };
@@ -3476,7 +3511,7 @@ test('phone photo controls persist turns and replace the deleted cover', async (
     const removed = page.waitForResponse((response) =>
       endpoint(response, 'DELETE', '/api/v1/media/' + first!.id),
     );
-    await tap(action('Удалить фото'));
+    await tap(action('Удалить фото'), true);
     expect((await removed).ok()).toBe(true);
     await expect(bar).toContainText('Фото 1/21');
     await expect(title).toHaveValue(edit);
