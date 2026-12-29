@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import ListingLocationMap, { ListingPointPicker } from './listing-location-map';
 import { PublicYandexTiles } from './public-yandex-tiles';
+import { OsmTilesProvider } from './osm-tiles';
 
 afterEach(() => {
   cleanup();
@@ -20,12 +21,11 @@ afterEach(() => {
 
 const point = { latitude: 55.76123456, longitude: 37.62123456 };
 const buttonName = 'Показать на карте';
-const externalMap = 'Открыть в Яндекс Картах';
+const externalMap = 'Открыть в OpenStreetMap';
 const unavailable =
   'Фон карты недоступен. Местоположение указано координатами.';
 
 test('opens the address map before a point is set and applies clicks and marker drags', async () => {
-  vi.stubEnv('NEXT_PUBLIC_MAP_TILE_URL', '');
   const { default: L } = await import('leaflet');
   const mapPositioned = vi.spyOn(L.Map.prototype, 'setView');
   const markerAdded = vi.spyOn(L.Marker.prototype, 'onAdd');
@@ -102,11 +102,14 @@ test('keeps the selected address in view when the address map narrows', async ()
 });
 
 test('opens the exact listing position on demand without a tile provider', async () => {
-  vi.stubEnv('NEXT_PUBLIC_MAP_TILE_URL', '');
   const { default: L } = await import('leaflet');
   const markerAdded = vi.spyOn(L.Marker.prototype, 'onAdd');
   const user = userEvent.setup();
-  const { container } = render(<ListingLocationMap {...point} />);
+  const { container } = render(
+    <OsmTilesProvider enabled={false}>
+      <ListingLocationMap {...point} />
+    </OsmTilesProvider>,
+  );
   const toggle = screen.getByRole('button', { name: buttonName });
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('link', { name: externalMap })).toBeNull();
@@ -140,11 +143,9 @@ test('opens the exact listing position on demand without a tile provider', async
     name: externalMap,
   }) as HTMLAnchorElement;
   const url = new URL(link.href);
-  expect([url.origin, url.pathname, url.searchParams.get('text')]).toEqual([
-    'https://yandex.ru',
-    '/maps/',
-    '55.76123456,37.62123456',
-  ]);
+  expect(url.origin).toBe('https://www.openstreetmap.org');
+  expect(url.searchParams.get('mlat')).toBe('55.76123456');
+  expect(url.searchParams.get('mlon')).toBe('37.62123456');
   expect(link.target).toBe('_blank');
   expect(link.relList.contains('noopener')).toBe(true);
   expect(link.relList.contains('noreferrer')).toBe(true);
@@ -153,7 +154,6 @@ test('opens the exact listing position on demand without a tile provider', async
 });
 
 test('requests configured tiles only after opening and keeps the marker and coordinates when tiles fail', async () => {
-  vi.stubEnv('NEXT_PUBLIC_MAP_TILE_URL', '/tiles/{z}/{x}/{y}.png');
   const user = userEvent.setup();
   const { container } = render(
     <ListingLocationMap {...point} longitude={-179.125} />,
@@ -172,12 +172,14 @@ test('requests configured tiles only after opening and keeps the marker and coor
   const link = screen.getByRole('link', {
     name: externalMap,
   }) as HTMLAnchorElement;
-  expect(new URL(link.href).searchParams.get('text')).toBe(
-    '55.76123456,-179.125',
-  );
+  expect(new URL(link.href).searchParams.get('mlat')).toBe('55.76123456');
+  expect(new URL(link.href).searchParams.get('mlon')).toBe('-179.125');
+  expect(
+    screen.getByRole('link', { name: '© OpenStreetMap contributors' }),
+  ).toBeTruthy();
 });
 
-test('public listing opens Yandex tiles on demand and links to the object coordinates', async () => {
+test('public listing opens OSM tiles on demand even with the old provider configuration', async () => {
   vi.stubEnv(
     'NEXT_PUBLIC_MAP_TILE_URL',
     '/existing-account-tiles/{z}/{x}/{y}.png',
@@ -191,15 +193,49 @@ test('public listing opens Yandex tiles on demand and links to the object coordi
   expect(container.querySelector('.leaflet-tile')).toBeNull();
   await user.click(screen.getByRole('button', { name: buttonName }));
   const link = await screen.findByRole<HTMLAnchorElement>('link', {
-    name: 'Открыть в Картах',
+    name: '© OpenStreetMap contributors',
   });
-  expect(new URL(link.href).searchParams.get('text')).toBe(
-    '55.76123456,37.62123456',
+  expect(link.href).toBe('https://www.openstreetmap.org/copyright');
+  await waitFor(() =>
+    expect(
+      container.querySelector<HTMLImageElement>('.leaflet-tile')?.src,
+    ).toMatch(/^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/),
   );
-  const tile = new URL(
-    container.querySelector<HTMLImageElement>('.leaflet-tile')!.src,
-  );
-  expect(tile.origin).toBe(window.location.origin);
-  expect(tile.pathname).toMatch(/^\/api\/maps\/yandex\/\d+\/\d+\/\d+$/);
-  expect(tile.search).toBe('');
+  expect(container.querySelector('img[src*="/api/maps/yandex/"]')).toBeNull();
 });
+
+test.each([true, false])(
+  'point picker keeps attribution and selection when a tile fails (wizard=%s)',
+  async (addressWizard) => {
+    const onConfirm = vi.fn();
+    const { container } = render(
+      <ListingPointPicker
+        region="moscow"
+        point={point}
+        onConfirm={onConfirm}
+        addressWizard={addressWizard}
+      />,
+    );
+    const credit = screen.getByRole('link', {
+      name: '© OpenStreetMap contributors',
+    });
+    expect(credit.getAttribute('href')).toBe(
+      'https://www.openstreetmap.org/copyright',
+    );
+    await waitFor(() =>
+      expect(container.querySelector('img.leaflet-tile')).toBeTruthy(),
+    );
+    const tile = container.querySelector<HTMLImageElement>('img.leaflet-tile')!;
+    expect(tile.src).toMatch(
+      /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/,
+    );
+    fireEvent.error(tile);
+    expect(await screen.findByText(/Выбранная точка сохранена/)).toBeTruthy();
+    expect(credit.isConnected).toBe(true);
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.load(tile);
+    await waitFor(() =>
+      expect(screen.queryByText(/Выбранная точка сохранена/)).toBeNull(),
+    );
+  },
+);

@@ -19,7 +19,7 @@ import { Suspense, type ReactNode } from 'react';
 import VisitorStatistics from '../components/visitor-statistics';
 import { catalogNavigation } from '../lib/catalog-links';
 import { catalogRegions } from '../lib/region-catalog';
-import { PublicYandexTiles } from '../components/public-yandex-tiles';
+import { OsmTilesProvider } from '../components/osm-tiles';
 
 export const metadata: Metadata = {
   title: 'RAUI.RU',
@@ -114,13 +114,11 @@ export default async function Layout({ children }: { children: ReactNode }) {
             </header>
           }
         >
-          <PublicYandexTiles
-            enabled={Boolean(process.env.YANDEX_MAPS_TILE_KEY?.trim())}
-          >
+          <OsmTilesProvider enabled={process.env.MAP_TILE_PROVIDER !== 'off'}>
             <AccountDocumentGate accountEntryGatedByPage>
               {children}
             </AccountDocumentGate>
-          </PublicYandexTiles>
+          </OsmTilesProvider>
         </SiteFrame>
         {statisticsDeployment(
           process.env.DEPLOYMENT_ENV,

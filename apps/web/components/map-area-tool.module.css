@@ -33,7 +33,7 @@
   color: white;
 }
 .editControls {
-  bottom: 1.5rem;
+  bottom: 2.5rem;
   left: 0.7rem;
   right: 0.7rem;
   width: fit-content;
@@ -46,10 +46,6 @@
   border: 1px solid var(--raui-line, #bbc9dd);
   border-radius: 0.6rem;
   box-shadow: 0 1px 6px #163d563b;
-}
-/* Leave room for both attribution links and the provider mark. */
-.frame:has(.canvas img[src$='/yandex-maps-logo.svg']) .editControls {
-  bottom: 4.25rem;
 }
 .editControls p {
   margin: 0;
@@ -136,7 +132,7 @@
 }
 .tileProgress {
   position: absolute;
-  inset-block-end: 2rem;
+  inset-block-end: 2.5rem;
   inset-inline-start: 0.5rem;
   max-inline-size: calc(100% - 4.5rem);
   background: var(--raui-surface, #fff);
@@ -221,7 +217,7 @@
 .locationError {
   position: absolute;
   z-index: 2;
-  bottom: 1rem;
+  bottom: 2.5rem;
   left: 0.5rem;
   max-width: 70%;
   color: var(--raui-ink, #152b3a);

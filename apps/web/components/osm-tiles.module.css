@@ -1,0 +1,24 @@
+.credit {
+  position: absolute;
+  inset-inline-start: 0.375rem;
+  inset-block-end: 0.375rem;
+  z-index: 3;
+  box-sizing: border-box;
+  max-inline-size: calc(100% - 1rem);
+  padding: 0.25rem 0.375rem;
+  border-radius: 0.375rem;
+  background: #fff;
+  color: #064970;
+  font:
+    500 0.75rem/1.35 system-ui,
+    sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 1px 4px #152b3a33;
+}
+
+.credit:focus-visible {
+  outline: 3px solid #07537b;
+  outline-offset: 1px;
+}

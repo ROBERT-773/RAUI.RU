@@ -19,7 +19,9 @@ pnpm worker:media
 pnpm worker:search
 ```
 
-`API_INTERNAL_URL` is server-only. `WEB_ORIGIN` must match the browser origin exactly. `SITE_URL` controls canonical links. Raster map tiles and attribution are optional build-time `NEXT_PUBLIC_MAP_TILE_URL` / `NEXT_PUBLIC_MAP_ATTRIBUTION` settings. Without a tile provider, Leaflet still renders coordinates, price markers, navigation and polygon selection; the geographic background must be configured before public release. There is no default third-party map request or analytics vendor.
+`API_INTERNAL_URL` is server-only. `WEB_ORIGIN` must match the browser origin exactly. `SITE_URL` controls canonical links. Search, listings and the address picker use the standard raster [OpenStreetMap tiles](https://tile.openstreetmap.org/{z}/{x}/{y}.png) directly in Leaflet. The visible [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) link stays on each map, including when drawing. The server can set `MAP_TILE_PROVIDER=off` to keep markers and list access without a background. Restart Web for an environment change. The legacy tile key and optional public tile build arguments no longer select the layer. The old route is retained separately for now.
+
+Use the community service only for light interactive traffic under the [OSMF tile policy](https://operations.osmfoundation.org/policies/tiles/). Browser requests send the page origin as Referer with the default browser User-Agent and respect HTTP cache headers. Tile coordinates and the visitor's network address reach OSM. Never prefetch areas, bulk download, force cache bypass or run load tests against the public service. Stub tiles in automated tests. Retry only failed images after a user action. There is no guaranteed quota or SLA, and access may be withdrawn without notice. Before traffic grows, switch to a suitable provider or a self-hosted service and review attribution, cache rules, privacy and CSP. Address suggestions use a separate service.
 
 ```sh
 pnpm lint

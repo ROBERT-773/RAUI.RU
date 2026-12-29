@@ -13,6 +13,7 @@ import MapCanvas from './map-canvas';
 import { money } from '../lib/client';
 import { constrainViewport, priceMarkerWidth } from '../lib/map-bounds';
 import { PublicYandexTiles } from './public-yandex-tiles';
+import { OsmTilesProvider } from './osm-tiles';
 
 afterEach(() => {
   cleanup();
@@ -168,25 +169,26 @@ test.each(['observer', 'window'] as const)(
 );
 
 test.each([false, true])(
-  'a pending resize does not report the map view after unmounting (Yandex tiles: %s)',
-  (useYandexTiles) => {
+  'a pending resize does not report the map view after unmounting (OSM tiles: %s)',
+  (tilesEnabled) => {
     vi.useFakeTimers();
     const fit = vi.spyOn(L.Map.prototype, 'fitBounds');
     const onViewChange = vi.fn();
     const onBounds = vi.fn();
     try {
       const { unmount } = render(
-        <PublicYandexTiles enabled={useYandexTiles}>
+        <OsmTilesProvider enabled={tilesEnabled}>
           <MapCanvas
             {...locationMapProps}
             onBounds={onBounds}
             onViewChange={onViewChange}
           />
-        </PublicYandexTiles>,
+        </OsmTilesProvider>,
       );
       expect(
-        screen.queryByRole('link', { name: 'Открыть в Картах' }) !== null,
-      ).toBe(useYandexTiles);
+        screen.queryByRole('link', { name: '© OpenStreetMap contributors' }) !==
+          null,
+      ).toBe(tilesEnabled);
       const instance = fit.mock.contexts[0] as L.Map;
       const element = instance.getContainer();
       let width = 390;
@@ -394,7 +396,7 @@ test.each([
         TIMEOUT: 3,
       }),
     );
-    expect(screen.getByRole('status').textContent).toMatch(message);
+    expect(screen.getByText(message).getAttribute('role')).toBe('status');
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     expect(locate).toHaveBeenCalledTimes(2);
@@ -409,9 +411,9 @@ test('a request in progress shows status and ignores duplicate clicks', () => {
   });
   fireEvent.click(button);
   expect(button.disabled).toBe(true);
-  expect(screen.getByRole('status').textContent).toMatch(
-    /определяем местоположение/i,
-  );
+  expect(
+    screen.getByText(/определяем местоположение/i).getAttribute('role'),
+  ).toBe('status');
   fireEvent.click(button);
   expect(locate).toHaveBeenCalledTimes(1);
 });
@@ -493,7 +495,7 @@ test('cluster price has a separate count and a full accessible amount', () => {
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(['first', 'second']);
 });
 
-test('public search uses official Yandex tiles and keeps the provider links on the map', async () => {
+test('search loads standard OSM tiles even when the legacy provider is enabled', async () => {
   const { container } = render(
     <PublicYandexTiles enabled>
       <MapCanvas
@@ -514,27 +516,36 @@ test('public search uses official Yandex tiles and keeps the provider links on t
     expect(image).not.toBeNull();
     return new URL(image!.src);
   });
-  expect(tile.origin).toBe(window.location.origin);
-  expect(tile.pathname).toMatch(/^\/api\/maps\/yandex\/\d+\/\d+\/\d+$/);
+  expect(tile.origin).toBe('https://tile.openstreetmap.org');
+  expect(tile.pathname).toMatch(/^\/\d+\/\d+\/\d+\.png$/);
   expect(tile.search).toBe('');
-  const logo = screen.getByRole('link', { name: 'Яндекс Карты' });
-  expect(logo.getAttribute('href')).toBe('https://yandex.ru/maps/');
-  expect(logo.querySelector('img')?.getAttribute('src')).toBe(
-    '/yandex-maps-logo.svg',
-  );
-  const link = screen.getByRole<HTMLAnchorElement>('link', {
-    name: 'Открыть в Картах',
-  });
-  expect(new URL(link.href).searchParams.get('ll')).toBe('37.612,55.751');
   expect(
-    screen
-      .getByRole('link', { name: 'Условия использования Яндекс Карт' })
-      .getAttribute('href'),
-  ).toBe('https://yandex.ru/legal/maps_termsofuse');
+    container.querySelector<HTMLImageElement>('img.leaflet-tile')
+      ?.referrerPolicy,
+  ).toBe('strict-origin-when-cross-origin');
+  const link = screen.getByRole('link', {
+    name: '© OpenStreetMap contributors',
+  });
+  expect(link.getAttribute('href')).toBe(
+    'https://www.openstreetmap.org/copyright',
+  );
+  expect(link.closest('details, [inert], [hidden]')).toBeNull();
+  expect(container.querySelector('img[src*="/api/maps/yandex/"]')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Яндекс Карты' })).toBeNull();
+});
+
+test('the OSM licence remains accessible while drawing', () => {
+  render(<MapCanvas {...locationMapProps} drawing onDrawingChange={vi.fn()} />);
+  const credit = screen.getByRole('link', {
+    name: '© OpenStreetMap contributors',
+  });
+  expect(credit.closest('[inert], [hidden], details')).toBeNull();
+  expect(credit.getAttribute('href')).toBe(
+    'https://www.openstreetmap.org/copyright',
+  );
 });
 
 test('failed tiles can be retried and the same search can be opened as a list', () => {
-  vi.stubEnv('NEXT_PUBLIC_MAP_TILE_URL', '/test-tiles/{z}/{x}/{y}.png');
   const add = vi.spyOn(L.TileLayer.prototype, 'addTo');
   const redraw = vi.spyOn(L.TileLayer.prototype, 'redraw');
   const onShowList = vi.fn();
@@ -550,6 +561,9 @@ test('failed tiles can be retried and the same search can be opened as a list', 
     );
     const overlay = add.mock.contexts[0] as L.TileLayer;
     const tile = document.createElement('img');
+    tile.src = 'https://tile.openstreetmap.org/4/8/6.png';
+    document.querySelector('.leaflet-container')!.append(tile);
+    const retry = vi.spyOn(tile, 'setAttribute');
     act(() => {
       overlay.fire('loading');
     });
@@ -563,7 +577,8 @@ test('failed tiles can be retried and the same search can be opened as a list', 
     fireEvent.click(
       screen.getByRole('button', { name: 'Загрузить карту ещё раз' }),
     );
-    expect(redraw).toHaveBeenCalled();
+    expect(retry).toHaveBeenCalledExactlyOnceWith('src', tile.src);
+    expect(redraw).not.toHaveBeenCalled();
     fireEvent.click(
       screen.getByRole('button', { name: 'Показать объявления списком' }),
     );
@@ -621,7 +636,7 @@ test('the clamped search bounds from a pan do not zoom the visible map on URL ac
   }
 });
 
-test('Yandex partial failure keeps good tiles and retries the missing image only on click', () => {
+test('OSM partial failure keeps good tiles and retries the missing image only on click', () => {
   const add = vi.spyOn(L.TileLayer.prototype, 'addTo');
   const redraw = vi.spyOn(L.TileLayer.prototype, 'redraw');
   try {
@@ -633,10 +648,13 @@ test('Yandex partial failure keeps good tiles and retries the missing image only
     const layer = add.mock.contexts[0] as L.TileLayer;
     const good = document.createElement('img'),
       bad = document.createElement('img');
-    good.src = '/api/maps/yandex/4/8/5';
-    bad.src = '/api/maps/yandex/4/8/6';
+    good.src = 'https://tile.openstreetmap.org/4/8/5.png';
+    bad.src = 'https://tile.openstreetmap.org/4/8/6.png';
     container.append(good, bad);
-    const loaded = vi.spyOn(good, 'setAttribute'),
+    const originalUrl = bad.src;
+    const clearFailed = vi.spyOn(bad, 'removeAttribute'),
+      clearGood = vi.spyOn(good, 'removeAttribute'),
+      loaded = vi.spyOn(good, 'setAttribute'),
       retry = vi.spyOn(bad, 'setAttribute');
     act(() => {
       layer.fire('tileerror', { tile: bad });
@@ -650,7 +668,10 @@ test('Yandex partial failure keeps good tiles and retries the missing image only
     });
     fireEvent.click(button);
     fireEvent.click(button);
-    expect(retry).toHaveBeenCalledExactlyOnceWith('src', bad.src);
+    expect(clearFailed).toHaveBeenCalledExactlyOnceWith('src');
+    expect(clearFailed).toHaveBeenCalledBefore(retry);
+    expect(clearGood).not.toHaveBeenCalled();
+    expect(retry).toHaveBeenCalledExactlyOnceWith('src', originalUrl);
     expect(loaded).not.toHaveBeenCalled();
     expect(redraw).not.toHaveBeenCalled();
     act(() => {
@@ -687,8 +708,8 @@ test('zooming away during a tile retry releases the next retry without tileunloa
     const layer = add.mock.contexts[0] as L.TileLayer;
     const first = document.createElement('img'),
       next = document.createElement('img');
-    first.src = '/api/maps/yandex/4/8/6';
-    next.src = '/api/maps/yandex/5/16/12';
+    first.src = 'https://tile.openstreetmap.org/4/8/6.png';
+    next.src = 'https://tile.openstreetmap.org/5/16/12.png';
     container.append(first, next);
     const retry = { name: 'Загрузить карту ещё раз' };
     act(() => {

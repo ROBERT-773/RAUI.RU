@@ -1,14 +1,36 @@
 'use client';
 
 import { Button } from '@raui/ui';
-import type { LatLng, Map as LeafletMap, Marker } from 'leaflet';
+import type {
+  LatLng,
+  Map as LeafletMap,
+  Marker,
+  TileLayer,
+  TileEvent,
+} from 'leaflet';
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { mapZoomTitles } from '../lib/labels';
 import MapIcon from './map-icon';
 import actionStyles from './listing-icon-actions.module.css';
 import styles from './listing-location-map.module.css';
-import { usePublicYandexTiles } from './public-yandex-tiles';
-import { addYandexMapAttribution } from './yandex-map-attribution';
+import { OsmAttribution, osmTileOptions, useOsmTileUrl } from './osm-tiles';
+
+function watchTileFailures(
+  layer: TileLayer,
+  report: (failed: boolean) => void,
+) {
+  const failed = new Set<HTMLElement>();
+  layer.on('tileerror', ({ tile }) => {
+    failed.add(tile);
+    report(true);
+  });
+  const forget = ({ tile }: TileEvent) => {
+    if (failed.delete(tile)) report(failed.size > 0);
+  };
+  layer.on('tileload', forget);
+  layer.on('tileunload', forget);
+  layer.on('tileabort', forget);
+}
 
 type Point = { latitude: number; longitude: number };
 const initialViews: Record<string, { center: [number, number]; zoom: number }> =
@@ -36,10 +58,7 @@ export function ListingPointPicker({
   const element = useRef<HTMLDivElement>(null);
   const lastRegion = useRef(region);
   const instructions = useId();
-  const yandexTileUrl = usePublicYandexTiles();
-  const tileUrl = addressWizard
-    ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-    : (yandexTileUrl ?? process.env.NEXT_PUBLIC_MAP_TILE_URL);
+  const tileUrl = useOsmTileUrl();
   const latitude = point?.latitude;
   const longitude = point?.longitude;
 
@@ -74,6 +93,7 @@ export function ListingPointPicker({
       };
       const instance = L.map(container, {
         zoomControl: false,
+        attributionControl: false,
         scrollWheelZoom: false,
         minZoom: 2,
         maxZoom: 19,
@@ -105,24 +125,9 @@ export function ListingPointPicker({
       marker.on('dragend', () => applyPoint(marker.getLatLng(), marker));
       instance.on('click', (event) => applyPoint(event.latlng, marker));
       if (tileUrl) {
-        const tiles = L.tileLayer(tileUrl, {
-          attribution: addressWizard
-            ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            : yandexTileUrl
-              ? ''
-              : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
-          maxZoom: 19,
-          ...(addressWizard && { updateWhenIdle: true, keepBuffer: 1 }),
-        });
-        tiles.on('tileerror', () => {
-          if (active) setFailed(true);
-        });
-        tiles.on('tileload', () => {
-          if (active) setFailed(false);
-        });
+        const tiles = L.tileLayer(tileUrl, osmTileOptions);
+        watchTileFailures(tiles, setFailed);
         tiles.addTo(instance);
-        if (yandexTileUrl && !addressWizard)
-          addYandexMapAttribution(L, instance);
       }
       if (addressWizard && typeof ResizeObserver !== 'undefined') {
         let { clientWidth: width, clientHeight: height } = container;
@@ -156,7 +161,7 @@ export function ListingPointPicker({
       resize?.disconnect();
       map?.remove();
     };
-  }, [addressWizard, tileUrl, yandexTileUrl]);
+  }, [addressWizard, tileUrl]);
 
   useEffect(() => {
     if (!canvas) return;
@@ -196,23 +201,26 @@ export function ListingPointPicker({
         Нажмите на дом на карте или перетащите метку, чтобы уточнить место. С
         клавиатуры передвиньте карту стрелками и нажмите Enter.
       </p>
-      <div
-        ref={element}
-        className={styles.map}
-        role="group"
-        aria-label="Выберите дом на карте"
-        aria-describedby={instructions}
-        onKeyDown={(event) => {
-          if (
-            event.key !== 'Enter' ||
-            event.target !== event.currentTarget ||
-            !canvas
-          )
-            return;
-          event.preventDefault();
-          choose(canvas.map.getCenter(), canvas.marker);
-        }}
-      />
+      <div className={styles.viewport}>
+        <div
+          ref={element}
+          className={styles.map}
+          role="group"
+          aria-label="Выберите дом на карте"
+          aria-describedby={instructions}
+          onKeyDown={(event) => {
+            if (
+              event.key !== 'Enter' ||
+              event.target !== event.currentTarget ||
+              !canvas
+            )
+              return;
+            event.preventDefault();
+            choose(canvas.map.getCenter(), canvas.marker);
+          }}
+        />
+        {tileUrl && <OsmAttribution />}
+      </div>
       {(!tileUrl || failed) && (
         <p role="status">
           {point
@@ -227,8 +235,7 @@ export function ListingPointPicker({
 function LocationView({ latitude, longitude }: Point) {
   const element = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
-  const yandexTileUrl = usePublicYandexTiles();
-  const tileUrl = yandexTileUrl ?? process.env.NEXT_PUBLIC_MAP_TILE_URL;
+  const tileUrl = useOsmTileUrl();
   useEffect(() => {
     const container = element.current;
     if (!container) return;
@@ -240,6 +247,7 @@ function LocationView({ latitude, longitude }: Point) {
       const position: [number, number] = [latitude, longitude];
       map = L.map(container, {
         zoomControl: false,
+        attributionControl: false,
         scrollWheelZoom: false,
         minZoom: 2,
         maxZoom: 19,
@@ -259,17 +267,9 @@ function LocationView({ latitude, longitude }: Point) {
       icon?.setAttribute('role', 'img');
       icon?.setAttribute('aria-label', 'Метка объекта');
       if (tileUrl) {
-        const tiles = L.tileLayer(tileUrl, {
-          maxZoom: 19,
-          attribution: yandexTileUrl
-            ? ''
-            : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
-        });
-        tiles.on('loading', () => setFailed(false));
-        tiles.on('tileerror', () => setFailed(true));
+        const tiles = L.tileLayer(tileUrl, osmTileOptions);
+        watchTileFailures(tiles, setFailed);
         tiles.addTo(map);
-        if (yandexTileUrl)
-          addYandexMapAttribution(L, map, { latitude, longitude });
       }
     }
     void open().catch(() => {
@@ -279,16 +279,19 @@ function LocationView({ latitude, longitude }: Point) {
       disposed = true;
       map?.remove();
     };
-  }, [latitude, longitude, tileUrl, yandexTileUrl]);
+  }, [latitude, longitude, tileUrl]);
 
   return (
     <>
-      <div
-        ref={element}
-        className={styles.map}
-        role="group"
-        aria-label="Интерактивная карта объекта"
-      />
+      <div className={styles.viewport}>
+        <div
+          ref={element}
+          className={styles.map}
+          role="group"
+          aria-label="Интерактивная карта объекта"
+        />
+        {tileUrl && <OsmAttribution />}
+      </div>
       <p>
         Широта {latitude}, долгота {longitude}
       </p>
@@ -297,15 +300,13 @@ function LocationView({ latitude, longitude }: Point) {
           <p role="status">
             Фон карты недоступен. Местоположение указано координатами.
           </p>
-          {!yandexTileUrl && (
-            <a
-              href={`https://yandex.ru/maps/?text=${encodeURIComponent(`${latitude},${longitude}`)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Открыть в Яндекс Картах
-            </a>
-          )}
+          <a
+            href={`https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=16/${latitude}/${longitude}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Открыть в OpenStreetMap
+          </a>
         </>
       )}
     </>

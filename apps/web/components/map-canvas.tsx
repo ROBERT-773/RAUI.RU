@@ -18,8 +18,7 @@ import {
   constrainViewport,
   priceMarkerWidth,
 } from '../lib/map-bounds';
-import { usePublicYandexTiles } from './public-yandex-tiles';
-import { addYandexMapAttribution } from './yandex-map-attribution';
+import { OsmAttribution, osmTileOptions, useOsmTileUrl } from './osm-tiles';
 
 // Draw behind the price icons so a highlighted result keeps its full label.
 const listingHalo = {
@@ -161,8 +160,7 @@ export default function MapCanvas({
       dot.remove();
     };
   }, [readyMap, located]);
-  const yandexTileUrl = usePublicYandexTiles();
-  const tileUrl = yandexTileUrl ?? process.env.NEXT_PUBLIC_MAP_TILE_URL;
+  const tileUrl = useOsmTileUrl();
   const [draftMap, setDraftMap] = useState<L.Map | null>(null);
   const cameraLocked = useEffectEvent(() => drawing || pickingTravelPoint);
   const chooseTravelPoint = useEffectEvent((position: L.LatLng) =>
@@ -206,6 +204,7 @@ export default function MapCanvas({
     if (!element.current) return;
     const instance = L.map(element.current, {
       zoomControl: false,
+      attributionControl: false,
       trackResize: false,
       scrollWheelZoom,
       worldCopyJump: false,
@@ -219,12 +218,7 @@ export default function MapCanvas({
     instance.whenReady(() => setReadyMap(instance));
     if (tileUrl) {
       const failed = new Set<HTMLElement>();
-      const overlay = L.tileLayer(tileUrl, {
-        attribution: yandexTileUrl
-          ? ''
-          : (process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ?? ''),
-        maxZoom: 19,
-      });
+      const overlay = L.tileLayer(tileUrl, osmTileOptions);
       tiles.current = overlay;
       overlay.on('loading', () => setLoadingTiles(true));
       const loaded = new Set<HTMLElement>();
@@ -256,10 +250,6 @@ export default function MapCanvas({
       overlay.on('tileabort', forget);
       overlay.on('load', () => setLoadingTiles(false));
       retryTiles.current = () => {
-        if (!yandexTileUrl) {
-          overlay.redraw();
-          return;
-        }
         if (pending.size) return;
         // Leaflet keeps its load/error listeners on the original image.
         // Reuse only failed tiles after a user action, without cache-busting.
@@ -267,15 +257,15 @@ export default function MapCanvas({
           if (!(tile instanceof HTMLImageElement) || !tile.isConnected)
             continue;
           pending.add(tile);
-          tile.setAttribute('src', tile.src);
+          // WebKit can replay a cross-origin image error when src stays set.
+          const url = tile.src;
+          tile.removeAttribute('src');
+          tile.setAttribute('src', url);
         }
         update();
       };
       overlay.addTo(instance);
     }
-    const attribution = yandexTileUrl
-      ? addYandexMapAttribution(L, instance)
-      : undefined;
     layer.current = L.layerGroup().addTo(instance);
     function handleMoveEnd() {
       reportView(instance);
@@ -286,7 +276,6 @@ export default function MapCanvas({
     instance.on('moveend', handleMoveEnd);
     return () => {
       instance.off('moveend', handleMoveEnd);
-      attribution?.remove();
       tiles.current?.off();
       tiles.current = null;
       retryTiles.current = null;
@@ -294,7 +283,7 @@ export default function MapCanvas({
       map.current = null;
       layer.current = null;
     };
-  }, [scrollWheelZoom, tileUrl, yandexTileUrl]);
+  }, [scrollWheelZoom, tileUrl]);
   useEffect(() => {
     const instance = map.current;
     if (!instance || !pickingTravelPoint) return;
@@ -599,6 +588,8 @@ export default function MapCanvas({
           inert={drawing}
           aria-label="Карта недвижимости"
         />
+        {/* Keep the licence outside the inert canvas while drawing. */}
+        {tileUrl && <OsmAttribution />}
         {tileUrl && loadingTiles && !tileFailed && (
           <div className={styles.tileProgress} role="status">
             Загружаем подложку карты…

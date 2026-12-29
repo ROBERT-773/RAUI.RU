@@ -83,9 +83,6 @@ export async function proxy(request: NextRequest) {
   }
   const nonce = randomBytes(16).toString('base64');
   const csp = contentSecurityPolicy(nonce, {
-    ...(process.env.NEXT_PUBLIC_MAP_TILE_URL
-      ? { tileUrl: process.env.NEXT_PUBLIC_MAP_TILE_URL }
-      : {}),
     development: process.env.NODE_ENV === 'development',
     https: process.env.DEPLOYMENT_ENV === 'production',
   });
