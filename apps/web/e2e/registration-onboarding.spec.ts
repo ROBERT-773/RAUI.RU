@@ -693,7 +693,9 @@ test('new owner registers, saves a draft and publishes after moderation', async 
     const review = page
       .getByRole('button', {
         name: /^(К публикации|Перейти к предпросмотру)$/,
+        disabled: false,
       })
+      .filter({ visible: true })
       .first();
     await review.click();
     await expect(
