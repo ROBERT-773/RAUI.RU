@@ -9,6 +9,7 @@ import {
   within,
 } from '@testing-library/react';
 import OwnerListings from './owner-listings';
+import type { PhotoUploadSlot } from '../lib/listing-upload-attempt';
 import { feedbackIdentityEvent } from '../lib/feedback-draft';
 import { recordStatisticsGoal } from '../lib/metrika';
 vi.mock('../lib/metrika', () => ({ recordStatisticsGoal: vi.fn() }));
@@ -5224,16 +5225,26 @@ test('cancelling an uncertain transfer and selecting the same file reuses the or
   expect(keys[1]).toBe(keys[0]);
 });
 
-test.each([false, true])(
-  'policy image rejection has no preview, saves valid uploads and stops on ban %s',
-  async (blocked) => {
+test.each([
+  { blocked: false, rejectionFirst: false },
+  { blocked: false, rejectionFirst: true },
+  { blocked: true, rejectionFirst: false },
+  { blocked: true, rejectionFirst: true },
+])(
+  'policy image rejection has no preview, saves valid uploads and stops on ban (blocked=$blocked, rejectionFirst=$rejectionFirst)',
+  async ({ blocked, rejectionFirst }) => {
     setup('draft', false, 0);
     const respond = vi.mocked(api).getMockImplementation()!;
-    const uploaded: string[] = [];
+    type Upload = { filename: string; uploadBatch: PhotoUploadSlot };
+    const uploaded: Upload[] = [];
+    const release = new Map<string, () => void>();
     vi.mocked(api).mockImplementation(async (url, method, body, options) => {
       if (url === 'v1/media' && method === 'POST') {
-        const { filename } = body as { filename: string };
-        uploaded.push(filename);
+        const { filename, uploadBatch } = body as Upload;
+        uploaded.push({ filename, uploadBatch });
+        if (filename === 'first.png' || filename === 'rejected.png') {
+          await new Promise<void>((resolve) => release.set(filename, resolve));
+        }
         if (filename === 'rejected.png') throw new ListingImageError(blocked);
         return { id: filename, state: 'ready' };
       }
@@ -5248,6 +5259,27 @@ test.each([false, true])(
       (name) => new File(['test'], name, { type: 'image/png' }),
     );
     fireEvent.change(input, { target: { files } });
+
+    // Hold both responses until the pair is in flight. Selection defines slots.
+    await waitFor(() => expect(uploaded).toHaveLength(2));
+    const id = uploaded[0]!.uploadBatch.id;
+    expect(id).toMatch(/\S/);
+    expect(uploaded).toEqual(
+      expect.arrayContaining([
+        { filename: 'first.png', uploadBatch: { id, position: 0 } },
+        { filename: 'rejected.png', uploadBatch: { id, position: 1 } },
+      ]),
+    );
+    const replies = rejectionFirst
+      ? ['rejected.png', 'first.png']
+      : ['first.png', 'rejected.png'];
+    for (const name of replies) {
+      expect(uploaded).toHaveLength(2);
+      await act(async () => {
+        release.get(name)!();
+      });
+    }
+
     const feedback = await screen.findByText(
       /Фотография нарушает правила портала/,
     );
@@ -5257,11 +5289,13 @@ test.each([false, true])(
     await screen.findByText(
       blocked ? /Аккаунт заблокирован/ : /Получили подтверждение для 2 из 3/,
     );
-    expect(uploaded).toEqual(
-      blocked
-        ? ['first.png', 'rejected.png']
-        : ['first.png', 'rejected.png', 'last.png'],
-    );
+    expect(uploaded).toHaveLength(blocked ? 2 : 3);
+    if (!blocked) {
+      expect(uploaded[2]).toEqual({
+        filename: 'last.png',
+        uploadBatch: { id, position: 2 },
+      });
+    }
     fireEvent.click(
       screen.getByRole('button', { name: 'Убрать «rejected.png»' }),
     );
@@ -5269,10 +5303,13 @@ test.each([false, true])(
       screen.queryByText(/Фотография нарушает правила портала/),
     ).toBeNull();
     await waitFor(() => expect(input.disabled).toBe(blocked));
-    if (!blocked) {
+    if (blocked) {
+      expect(uploaded).toHaveLength(2);
+    } else {
       fireEvent.change(input, { target: { files: [files[2]] } });
       await screen.findByText(/Получили подтверждение для 1 из 1/);
-      expect(uploaded.at(-1)).toBe('last.png');
+      expect(uploaded).toHaveLength(4);
+      expect(uploaded[3]?.filename).toBe('last.png');
     }
   },
 );
