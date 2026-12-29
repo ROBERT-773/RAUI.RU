@@ -1099,6 +1099,7 @@ test('a complete draft can be saved without a manual title and never submits aut
   ).toBe(false);
 });
 
+// CI took 5.4 s for four saves. Keep each focus assertion on its own deadline.
 test('saving a draft moves focus from missing description to price and then to the visible utility group', async () => {
   setupPricedApartmentRental();
   render(<OwnerListings />);
@@ -1171,7 +1172,7 @@ test('saving a draft moves focus from missing description to price and then to t
   expect(
     vi.mocked(api).mock.calls.some(([url]) => url.endsWith('/transitions')),
   ).toBe(false);
-});
+}, 10_000);
 
 test('the draft editor identifies invalid title and price before sending a patch', async () => {
   setup();

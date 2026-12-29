@@ -740,6 +740,7 @@ test('switching a sale draft to rent keeps the address but clears the former tit
   expect([...drafts.values()][0]?.form.attributes).toEqual({});
 });
 
+// CI took 5.1 s for two mounts, draft persistence and reopening the editor.
 test('changing an apartment sale to long rent reopens the same draft without the old offer', async () => {
   const drafts = setup();
   const created = vi.fn();
@@ -881,7 +882,7 @@ test('changing an apartment sale to long rent reopens the same draft without the
   expect(
     vi.mocked(api).mock.calls.filter(([, method]) => method === 'PATCH'),
   ).toEqual([]);
-});
+}, 10_000);
 
 test('explains a restored deal without a property type and keeps it when leaving is cancelled', async () => {
   const drafts = setup();
