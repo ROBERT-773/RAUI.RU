@@ -245,12 +245,15 @@ export default function MapCanvas({
         loaded.add(tile);
         update();
       });
-      overlay.on('tileunload', ({ tile }) => {
+      const forget = ({ tile }: L.TileEvent) => {
         loaded.delete(tile);
         pending.delete(tile);
         failed.delete(tile);
         update();
-      });
+      };
+      // Zooming can abort a pending image without firing tileunload.
+      overlay.on('tileunload', forget);
+      overlay.on('tileabort', forget);
       overlay.on('load', () => setLoadingTiles(false));
       retryTiles.current = () => {
         if (!yandexTileUrl) {
