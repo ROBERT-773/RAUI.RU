@@ -146,3 +146,91 @@ test('concurrency and the rolling provider limit hold under a burst', async () =
   expect(fetch).toHaveBeenCalledTimes(34);
   expect((await Promise.all(pending)).every((result) => result.ok)).toBe(true);
 });
+
+test('tile failures distinguish HTTP, invalid data and DNS without logging private fields', async () => {
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response('private', { status: 429 }))
+        .mockResolvedValueOnce(
+          new Response('private', { headers: { 'Content-Type': 'image/png' } }),
+        )
+        .mockRejectedValueOnce(
+          new TypeError(configuredKey, { cause: { code: 'ENOTFOUND' } }),
+        ),
+    );
+    const { GET } = await import('./route');
+    for (const reason of ['http', 'signature', 'dns']) {
+      const response = await GET(request(), {
+        params: Promise.resolve(coords),
+      });
+      expect(response.status).toBe(502);
+      expect(await response.text()).toBe('');
+      const event = JSON.parse(String(log.mock.calls.at(-1)?.[0]));
+      expect(event).toEqual({
+        event: 'map-tile-failure',
+        reason,
+        status: 502,
+        phase: 'fetch',
+        queueMs: expect.any(Number),
+        fetchMs: expect.any(Number),
+        ...(reason === 'dns'
+          ? {}
+          : { upstreamStatus: reason === 'http' ? 429 : 200 }),
+      });
+    }
+    expect(log).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(configuredKey);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test('a broken response stream records only the known upstream status and category', async () => {
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    const upstream = pngResponse();
+    vi.spyOn(upstream, 'arrayBuffer').mockRejectedValueOnce(
+      new Error(configuredKey),
+    );
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(upstream));
+    const { GET } = await import('./route');
+    const response = await GET(request(), { params: Promise.resolve(coords) });
+    expect(response.status).toBe(502);
+    expect(await response.text()).toBe('');
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
+      reason: 'body',
+      upstreamStatus: 200,
+      status: 502,
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(configuredKey);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test('an aborted request never consumes a provider slot or exposes its reason', async () => {
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const { GET } = await import('./route');
+    const signal = AbortSignal.abort(new Error(configuredKey));
+    const response = await GET(new Request(request(), { signal }), {
+      params: Promise.resolve(coords),
+    });
+    expect(response.status).toBe(504);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
+      reason: 'cancelled',
+      phase: 'queue',
+      status: 504,
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(configuredKey);
+  } finally {
+    log.mockRestore();
+  }
+});

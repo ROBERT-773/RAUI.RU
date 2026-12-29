@@ -620,3 +620,58 @@ test('the clamped search bounds from a pan do not zoom the visible map on URL ac
     fit.mockRestore();
   }
 });
+
+test('Yandex partial failure keeps good tiles and retries the missing image only on click', () => {
+  const add = vi.spyOn(L.TileLayer.prototype, 'addTo');
+  const redraw = vi.spyOn(L.TileLayer.prototype, 'redraw');
+  try {
+    const { container } = render(
+      <PublicYandexTiles enabled>
+        <MapCanvas {...locationMapProps} onShowList={vi.fn()} />
+      </PublicYandexTiles>,
+    );
+    const layer = add.mock.contexts[0] as L.TileLayer;
+    const good = document.createElement('img'),
+      bad = document.createElement('img');
+    good.src = '/api/maps/yandex/4/8/5';
+    bad.src = '/api/maps/yandex/4/8/6';
+    container.append(good, bad);
+    const loaded = vi.spyOn(good, 'setAttribute'),
+      retry = vi.spyOn(bad, 'setAttribute');
+    act(() => {
+      layer.fire('tileerror', { tile: bad });
+      layer.fire('tileload', { tile: good });
+      layer.fire('load');
+    });
+    expect(screen.getByText('Часть карты не загрузилась.')).toBeTruthy();
+    expect(retry).not.toHaveBeenCalled();
+    const button = screen.getByRole('button', {
+      name: 'Загрузить карту ещё раз',
+    });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(retry).toHaveBeenCalledExactlyOnceWith('src', bad.src);
+    expect(loaded).not.toHaveBeenCalled();
+    expect(redraw).not.toHaveBeenCalled();
+    act(() => {
+      layer.fire('tileerror', { tile: bad });
+      layer.fire('load');
+    });
+    expect(retry).toHaveBeenCalledTimes(1);
+    fireEvent.click(button);
+    expect(retry).toHaveBeenCalledTimes(2);
+    act(() => {
+      layer.fire('tileload', { tile: bad });
+      layer.fire('load');
+    });
+    expect(screen.queryByText('Часть карты не загрузилась.')).toBeNull();
+    act(() => {
+      layer.fire('tileerror', { tile: bad });
+      layer.fire('tileunload', { tile: bad });
+    });
+    expect(screen.queryByText('Часть карты не загрузилась.')).toBeNull();
+  } finally {
+    add.mockRestore();
+    redraw.mockRestore();
+  }
+});

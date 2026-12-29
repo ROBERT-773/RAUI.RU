@@ -108,6 +108,40 @@ function emptyResponse(status: number) {
   });
 }
 
+type TileFailure =
+  | 'http'
+  | 'content-type'
+  | 'size'
+  | 'signature'
+  | 'body'
+  | 'dns'
+  | 'connection'
+  | 'tls'
+  | 'transport'
+  | 'timeout'
+  | 'cancelled';
+
+function transportFailure(error: unknown): TileFailure {
+  const cause = error instanceof Error ? error.cause : null;
+  if (!cause || typeof cause !== 'object' || !('code' in cause))
+    return 'transport';
+  const code = cause.code;
+  if (typeof code !== 'string') return 'transport';
+  if (['EAI_AGAIN', 'ENOTFOUND'].includes(code)) return 'dns';
+  if (
+    [
+      'ECONNRESET',
+      'ECONNREFUSED',
+      'ETIMEDOUT',
+      'UND_ERR_CONNECT_TIMEOUT',
+      'UND_ERR_SOCKET',
+    ].includes(code)
+  )
+    return 'connection';
+  if (/^(?:ERR_TLS_|CERT_|UNABLE_TO_VERIFY_)/.test(code)) return 'tls';
+  return 'transport';
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<Coordinates> },
@@ -121,8 +155,29 @@ export async function GET(
 
   const timeout = AbortSignal.timeout(requestTimeout);
   const signal = AbortSignal.any([request.signal, timeout]);
+  const queuedAt = performance.now();
   const release = await reserveTileRequest(signal);
-  if (!release) return emptyResponse(signal.aborted ? 504 : 429);
+  const started = performance.now();
+  const fail = (reason: TileFailure, upstreamStatus?: number) => {
+    const status = reason === 'timeout' || reason === 'cancelled' ? 504 : 502;
+    // Fixed fields only. Never emit provider URLs, coordinates, headers or errors.
+    console.warn(
+      JSON.stringify({
+        event: 'map-tile-failure',
+        reason,
+        phase: release ? 'fetch' : 'queue',
+        status,
+        upstreamStatus,
+        queueMs: Math.round(started - queuedAt),
+        fetchMs: Math.round(performance.now() - started),
+      }),
+    );
+    return emptyResponse(status);
+  };
+  const interrupted = (code?: number) =>
+    fail(signal.reason === timeout.reason ? 'timeout' : 'cancelled', code);
+  if (!release) return signal.aborted ? interrupted() : emptyResponse(429);
+  let receivedStatus: number | undefined;
 
   try {
     const url = new URL(endpoint);
@@ -148,21 +203,33 @@ export async function GET(
       Number(upstream.headers.get('content-length')) > maxTileSize
     ) {
       await upstream.body?.cancel().catch(() => undefined);
-      return emptyResponse(502);
+      return fail(
+        !upstream.ok ? 'http' : mime !== 'image/png' ? 'content-type' : 'size',
+        upstream.status,
+      );
     }
+    receivedStatus = upstream.status;
     const tile = await upstream.arrayBuffer();
     const bytes = new Uint8Array(tile);
     if (
       bytes.length > maxTileSize ||
       !pngSignature.every((value, index) => bytes[index] === value)
     )
-      return emptyResponse(502);
+      return fail(
+        bytes.length > maxTileSize ? 'size' : 'signature',
+        upstream.status,
+      );
 
     return new Response(tile, {
       headers: { ...responseHeaders, 'Content-Type': 'image/png' },
     });
-  } catch {
-    return emptyResponse(signal.aborted ? 504 : 502);
+  } catch (error) {
+    return signal.aborted
+      ? interrupted(receivedStatus)
+      : fail(
+          receivedStatus === undefined ? transportFailure(error) : 'body',
+          receivedStatus,
+        );
   } finally {
     release();
   }

@@ -103,11 +103,15 @@ export default function MapCanvas({
     pendingBounds = useRef<string[]>([]),
     toolButton = useRef<HTMLButtonElement>(null),
     rulerButton = useRef<HTMLButtonElement>(null),
-    tiles = useRef<L.TileLayer | null>(null);
+    tiles = useRef<L.TileLayer | null>(null),
+    retryTiles = useRef<(() => void) | null>(null);
   const pendingLocation = useRef<{ map: L.Map; recenter: boolean } | null>(
     null,
   );
-  const [tileFailed, setTileFailed] = useState(false);
+  const [tileFailed, setTileFailed] = useState<false | 'partial' | 'all'>(
+    false,
+  );
+  const [retryingTiles, setRetryingTiles] = useState(false);
   const [loadingTiles, setLoadingTiles] = useState(false);
   const [readyMap, setReadyMap] = useState<L.Map | null>(null);
   const [tool, setTool] = useState<'area' | 'ruler'>('area');
@@ -223,20 +227,47 @@ export default function MapCanvas({
       });
       tiles.current = overlay;
       overlay.on('loading', () => setLoadingTiles(true));
-      overlay.on('tileerror', (event) => {
-        failed.add(event.tile);
-        setTileFailed(true);
+      const loaded = new Set<HTMLElement>();
+      const pending = new Set<HTMLElement>();
+      const update = () => {
+        setTileFailed(!failed.size ? false : loaded.size ? 'partial' : 'all');
+        setRetryingTiles(pending.size > 0);
+      };
+      overlay.on('tileerror', ({ tile }) => {
+        loaded.delete(tile);
+        pending.delete(tile);
+        failed.add(tile);
+        update();
       });
-      overlay.on('tileload', (event) => {
-        failed.delete(event.tile);
+      overlay.on('tileload', ({ tile }) => {
+        failed.delete(tile);
+        pending.delete(tile);
+        loaded.add(tile);
+        update();
       });
-      overlay.on('tileunload', (event) => {
-        failed.delete(event.tile);
+      overlay.on('tileunload', ({ tile }) => {
+        loaded.delete(tile);
+        pending.delete(tile);
+        failed.delete(tile);
+        update();
       });
-      overlay.on('load', () => {
-        setTileFailed(failed.size > 0);
-        setLoadingTiles(false);
-      });
+      overlay.on('load', () => setLoadingTiles(false));
+      retryTiles.current = () => {
+        if (!yandexTileUrl) {
+          overlay.redraw();
+          return;
+        }
+        if (pending.size) return;
+        // Leaflet keeps its load/error listeners on the original image.
+        // Reuse only failed tiles after a user action, without cache-busting.
+        for (const tile of failed) {
+          if (!(tile instanceof HTMLImageElement) || !tile.isConnected)
+            continue;
+          pending.add(tile);
+          tile.setAttribute('src', tile.src);
+        }
+        update();
+      };
       overlay.addTo(instance);
     }
     const attribution = yandexTileUrl
@@ -255,6 +286,7 @@ export default function MapCanvas({
       attribution?.remove();
       tiles.current?.off();
       tiles.current = null;
+      retryTiles.current = null;
       instance.remove();
       map.current = null;
       layer.current = null;
@@ -696,12 +728,18 @@ export default function MapCanvas({
             {(tileUrl || markers.length > 0) && (
               <p role="status">
                 {tileUrl
-                  ? 'Не удалось загрузить карту.'
+                  ? tileFailed === 'partial'
+                    ? 'Часть карты не загрузилась.'
+                    : 'Не удалось загрузить карту.'
                   : 'Карта временно недоступна.'}
               </p>
             )}
             {tileUrl && (
-              <button type="button" onClick={() => tiles.current?.redraw()}>
+              <button
+                type="button"
+                disabled={retryingTiles}
+                onClick={() => retryTiles.current?.()}
+              >
                 Загрузить карту ещё раз
               </button>
             )}
