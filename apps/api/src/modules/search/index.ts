@@ -159,6 +159,9 @@ export class SearchIndex {
       address: '',
       category: '__deleted',
     };
+    // Map queries read the sorted keyword instead of loading the stored _id.
+    if (typeof payload !== 'object' || !('id' in payload) || payload.id !== id)
+      throw new Error('Search document ID mismatch');
     const path =
       '/' +
       target +

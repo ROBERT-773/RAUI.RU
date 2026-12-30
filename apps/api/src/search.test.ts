@@ -2421,3 +2421,128 @@ test('ready public preview IDs are mapped to small-only URLs; withdrawn rows are
     ],
   );
 });
+
+test('map reads sorted UUIDs without stored fields and preserves live prices at the limit', async () => {
+  const ids = Array.from(
+    { length: 2000 },
+    (_, i) => '00000000-0000-4000-8000-' + String(i).padStart(12, '0'),
+  );
+  let total = ids.length;
+  let sqlCalls = 0;
+  const search = new Search(
+    {
+      rows: async (sql: string, values: unknown[]) => {
+        sqlCalls++;
+        assert.match(sql, /public_search_listings/);
+        assert.match(sql, /ST_Intersects/i);
+        assert.deepEqual(values[0], ids);
+        // A stale index hit has been removed, and only two entries remain live.
+        return [
+          { id: ids[1], price: 113, longitude: 37, latitude: 56 },
+          { id: ids[2], price: 109, longitude: 37, latitude: 56 },
+        ];
+      },
+    } as unknown as ConstructorParameters<typeof Search>[0],
+    {
+      alias: 'test',
+      request: async (
+        path: string,
+        method: string,
+        payload: Record<string, unknown>,
+      ) => {
+        assert.equal(path, '/test/_search');
+        assert.equal(method, 'POST');
+        assert.equal(payload.size, 2000);
+        assert.equal(payload.stored_fields, '_none_');
+        assert.equal(payload._source, false);
+        assert.equal(payload.track_total_hits, true);
+        assert.deepEqual(payload.sort, [{ id: 'asc' }]);
+        assert.match(JSON.stringify(payload.query), /geo_bounding_box/);
+        return {
+          timed_out: false,
+          _shards: { total: 1, successful: 1, failed: 0 },
+          hits: {
+            total: { value: total, relation: 'eq' },
+            hits: ids.map((id) => ({ sort: [id] })),
+          },
+        };
+      },
+    } as unknown as ConstructorParameters<typeof Search>[1],
+    {} as ConstructorParameters<typeof Search>[2],
+    new RegionCatalogue(loadRegionDocuments('config/regions')),
+    {} as ConstructorParameters<typeof Search>[4],
+  );
+  for (total of [2000, 2001]) {
+    const result = await search.map({ bounds: [10, 35, 150, 70] });
+    assert.equal(result.truncated, total > 2000);
+    assert.equal(result.matched, 2);
+    assert.deepEqual(result.extent, total > 2000 ? null : [37, 56, 37, 56]);
+    assert.deepEqual(
+      result.markers.map((m) => [m.id, m.listingIds, m.count, m.minPrice]),
+      [[ids[1], ids.slice(1, 3), 2, 109]],
+    );
+  }
+  assert.equal(sqlCalls, 2);
+});
+
+test('map rejects incomplete, invalid or ambiguous keys before the visibility query', async () => {
+  const key = (n: number) => ({
+    sort: ['00000000-0000-4000-8000-00000000000' + n],
+  });
+  const valid = {
+    timed_out: false,
+    _shards: { total: 1, successful: 1, failed: 0 },
+  };
+  const total = { value: 2, relation: 'eq' };
+  const hits = { total, hits: [key(1), key(2)] };
+  let response: unknown;
+  const search = new Search(
+    {
+      rows: async () => assert.fail('Unexpected SQL query'),
+    } as unknown as ConstructorParameters<typeof Search>[0],
+    {
+      alias: 'test',
+      request: async () => response,
+    } as unknown as ConstructorParameters<typeof Search>[1],
+    {} as ConstructorParameters<typeof Search>[2],
+    new RegionCatalogue(loadRegionDocuments('config/regions')),
+    {} as ConstructorParameters<typeof Search>[4],
+  );
+  for (response of [
+    { ...valid, hits, timed_out: true },
+    { ...valid, hits, terminated_early: true },
+    { ...valid, hits, _shards: { total: 2, successful: 1, failed: 1 } },
+    { ...valid, hits, _shards: { total: 2, successful: 1, failed: 0 } },
+    { ...valid, hits: { ...hits, total: { value: 2, relation: 'gte' } } },
+    { ...valid, hits: { total, hits: [key(1)] } },
+    { ...valid, hits: { total, hits: [key(1), {}] } },
+    { ...valid, hits: { total, hits: [key(1), { sort: ['invalid'] }] } },
+    { ...valid, hits: { total, hits: [key(1), key(1)] } },
+    { ...valid, hits: { total, hits: [key(2), key(1)] } },
+  ])
+    await assert.rejects(search.map({ bounds: [10, 35, 150, 70] }), {
+      status: 503,
+    });
+});
+
+test('search indexing requires document ID and sort key to agree, including tombstones', async () => {
+  const writes: unknown[] = [];
+  const writer = {
+    alias: 'test',
+    request: async (_path: string, _method: string, body: unknown) => {
+      writes.push(body);
+    },
+  };
+  for (const doc of [{ id: 'different' }, {}])
+    await assert.rejects(
+      SearchIndex.prototype.write.call(writer, 'a', '1', doc),
+      /ID mismatch/,
+    );
+  assert.equal(writes.length, 0);
+  await SearchIndex.prototype.write.call(writer, 'a', '2', { id: 'a' });
+  await SearchIndex.prototype.write.call(writer, 'b', '3', null);
+  assert.deepEqual(
+    writes.map((doc) => (doc as { id: string }).id),
+    ['a', 'b'],
+  );
+});

@@ -58,6 +58,7 @@ import {
   Module,
   Post,
   BadRequestException,
+  ServiceUnavailableException,
   ConflictException,
   NotFoundException,
   ForbiddenException,
@@ -307,6 +308,42 @@ const indexedListings = (
 const contactActionFields = `'callsAllowed',(${effectiveMode}<>'messages' AND EXISTS(SELECT 1 ${selectedPhones})),
   'messagesAllowed',(${effectiveMode}<>'calls' AND NOT EXISTS(SELECT 1 FROM public_professional_profiles pref
     WHERE (pref.agent_id=l.seller_id OR pref.agency_id=l.organization_id) AND NOT pref.allow_chat))`;
+
+const mapLimit = 2000;
+// SearchIndex.write keeps the keyword sort key equal to the document ID.
+// Skip stored fields but reject an incomplete or ambiguous result before SQL.
+const mapResponse = z.object({
+  timed_out: z.literal(false),
+  terminated_early: z.literal(false).optional(),
+  _shards: z.object({
+    total: z.int().positive(),
+    successful: z.int().nonnegative(),
+    failed: z.literal(0),
+  }),
+  hits: z.object({
+    total: z.object({
+      relation: z.literal('eq'),
+      value: z.int().nonnegative(),
+    }),
+    hits: z.array(z.object({ sort: z.tuple([uuid]) })).max(mapLimit),
+  }),
+});
+
+function mapCandidates(response: unknown) {
+  const parsed = mapResponse.safeParse(response);
+  if (!parsed.success)
+    throw new ServiceUnavailableException('Incomplete map search');
+  const { _shards, hits } = parsed.data;
+  const ids = hits.hits.map((hit) => hit.sort[0]);
+  const total = hits.total.value;
+  if (
+    _shards.successful !== _shards.total ||
+    ids.length !== Math.min(total, mapLimit) ||
+    ids.some((id, i) => i > 0 && id <= ids[i - 1]!)
+  )
+    throw new ServiceUnavailableException('Incomplete map search');
+  return { ids, truncated: total > mapLimit };
+}
 
 type MarkerRow = Pick<PublicRow, 'id' | 'price'> & {
   longitude: number;
@@ -1921,27 +1958,20 @@ export class Search {
       '/' + this.index.alias + '/_search',
       'POST',
       {
-        size: 2000,
+        size: mapLimit,
         query,
         _source: false,
+        stored_fields: '_none_',
         sort: [{ id: 'asc' }],
         track_total_hits: true,
       },
     );
-    const hits = response.hits as {
-      hits: { _id: string }[];
-      total: { value: number };
-    };
-    const rows = await this.eligible(
-      hits.hits.map((h) => h._id),
-      input,
-      'marker',
-    );
+    const { ids, truncated } = mapCandidates(response);
+    const rows = await this.eligible(ids, input, 'marker');
     const b = input.bounds ?? [-180, -90, 180, 90];
     const dx = (b[2] - b[0]) / 12,
       dy = (b[3] - b[1]) / 8;
     const groups = new Map<string, MarkerRow[]>();
-    const truncated = hits.total.value > 2000;
     const first = rows[0];
     const extent: SearchMapResult['extent'] =
       first && !truncated

@@ -14,7 +14,7 @@ import { migrate } from './modules/database/migrate';
 import { hash, token } from './common/security';
 import { Search, documentOf } from './modules/search/search';
 import { SearchIndex } from './modules/search/index';
-import { searchSchema, sortSpec } from './modules/search/contracts';
+import { indexQuery, searchSchema, sortSpec } from './modules/search/contracts';
 test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => {
   assert.ok(process.env.TEST_DATABASE_URL?.includes('/raui_test_'));
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
@@ -2828,6 +2828,40 @@ test('Phase 3 real PostgreSQL/PostGIS/OpenSearch HTTP acceptance', async (t) => 
         assert.equal((list.data.items as unknown[]).length, 2);
         const map = await call('search/map', 'POST', { bounds });
         assert.equal(map.data.matched, 2);
+        const path = '/' + index.alias + '/_search';
+        const params = {
+          size: 2000,
+          query: indexQuery(searchSchema.parse({ bounds })),
+          sort: [{ id: 'asc' }],
+          track_total_hits: true,
+        };
+        const original = await index.request(path, 'POST', {
+          ...params,
+          _source: ['id'],
+        });
+        const optimized = await index.request(path, 'POST', {
+          ...params,
+          _source: false,
+          stored_fields: '_none_',
+        });
+        const raw = (
+          original.hits as {
+            hits: { _id: string; _source: { id: string }; sort: string[] }[];
+          }
+        ).hits;
+        const keys = (optimized.hits as { hits: { sort: string[] }[] }).hits;
+        assert.deepEqual(
+          raw.map((h) => h._id),
+          [first, second].sort(),
+        );
+        assert.deepEqual(
+          keys.map((h) => h.sort),
+          raw.map((h) => [h._id]),
+        );
+        for (const hit of raw) {
+          assert.equal(hit._source.id, hit._id);
+          assert.deepEqual(hit.sort, [hit._id]);
+        }
         const grouped = await call('search/map', 'POST', {
           bounds: [-179, -85, 179, 85],
         });
